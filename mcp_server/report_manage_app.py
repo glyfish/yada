@@ -136,7 +136,7 @@ HTML = r"""<!doctype html>
 </style></head>
 <body><div class="wrap">
   <div>
-    <h1 id="head">Plot Time Series Report</h1>
+    <h1 id="head">Manage Time Series Reports</h1>
     <div class="sub" id="sub">Waiting for your reports&hellip;</div>
   </div>
 
@@ -375,7 +375,7 @@ window.addEventListener('message', function(e){
 // the host draw its own chrome.
 rpc('ui/initialize', {
   protocolVersion: '2026-01-26',
-  appInfo: {name:'yada-report-picker', version:'1.0.0'},
+  appInfo: {name:'yada-report-manage', version:'1.0.0'},
   appCapabilities: {availableDisplayModes: ['inline','fullscreen']}
 }, 8000).then(function(res){
   var ctx = (res && res.hostContext) || {};

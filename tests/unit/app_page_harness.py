@@ -54,10 +54,36 @@ var __log = [], __posted = [], __errors = [];
 function __el(tag, id){
   var e = {
     tagName: (tag || 'div').toUpperCase(), id: id || '', value: '', checked: false,
-    disabled: false, textContent: '', innerHTML: '', hidden: false, title: '',
+    disabled: false, hidden: false, title: '',
     dataset: {}, style: {}, children: [], parent: null, __listeners: {},
-    __seeded: false, className: ''
+    __seeded: false, className: '', __text: ''
   };
+  // Accessors, not data properties. In the DOM, assigning textContent or innerHTML
+  // REPLACES the element's contents; as plain fields they did not, so `tb.innerHTML=''`
+  // followed by appendChild per row made every re-render ACCUMULATE: measured 2 rows,
+  // then 4 after one selection, then 6. A test reading children[0] after a re-render was
+  // reading a stale duplicate, and could pass while the page was broken -- which is the
+  // one failure this harness exists to catch.
+  function __replaceContents(v){ e.children.length = 0; e.__text = String(v == null ? '' : v); }
+  Object.defineProperty(e, 'textContent', {
+    get: function(){
+      // The DOM returns descendant text. Direct assignment wins; otherwise concatenate,
+      // so a box built with createElement still reads back.
+      if (e.children.length) {
+        return e.children.map(function(c){ return c.textContent; }).join('');
+      }
+      return e.__text;
+    },
+    set: __replaceContents, enumerable: true
+  });
+  Object.defineProperty(e, 'innerHTML', {
+    // Not parsed into elements -- the stub has no parser. Stored verbatim so a page that
+    // builds a row as a markup string can still be asserted on, and children cleared so
+    // the replace semantics hold.
+    get: function(){ return e.__html || ''; },
+    set: function(v){ e.__html = String(v == null ? '' : v); __replaceContents(''); },
+    enumerable: true
+  });
   e.classList = {
     add: function(){ for (var i=0;i<arguments.length;i++){
         if (e.__classes.indexOf(arguments[i]) < 0) e.__classes.push(arguments[i]); } e.__sync(); },
@@ -141,6 +167,65 @@ var __timers = [];
 function setTimeout(fn, ms){ __timers.push({fn: fn, ms: ms}); return __timers.length; }
 function clearTimeout(){ }
 function requestAnimationFrame(fn){ __timers.push({fn: fn, ms: 0}); }
+// Timers are QUEUED and not run, so an rpc timeout cannot fire spuriously mid-test.
+// A test that wants the timeout branch calls this.
+function __runTimers(){
+  var due = __timers; __timers = [];
+  due.forEach(function(t){
+    try { t.fn(); } catch (err){ __errors.push('timer: ' + (err && err.message || err)); }
+  });
+  return due.length;
+}
+
+// A Promise that settles SYNCHRONOUSLY. The engine's own promises queue microtasks that
+// run only after the current script finishes -- and this program returns its result
+// inside that script, so nothing a .then callback did was ever observable. That made the
+// entire success path of any proxied write untestable: the reply arrives, the handler
+// runs, and the harness reports the state from before it. Measured.
+//
+// The pages use only `new Promise`, `.then`, `.catch` and `Promise.resolve/reject` -- no
+// async/await, no Promise.all -- so a minimal implementation covers them. Settling
+// synchronously changes callback ORDERING relative to a browser; a test that depends on
+// interleaving between two pending chains is therefore not trustworthy here.
+function __SyncPromise(executor){
+  var self = this;
+  self.__state = 'pending'; self.__value = undefined; self.__cbs = [];
+  function settle(state, value){
+    if (self.__state !== 'pending') return;
+    if (state === 'fulfilled' && value && typeof value.then === 'function'){
+      value.then(function(v){ settle('fulfilled', v); },
+                 function(e){ settle('rejected', e); });
+      return;
+    }
+    self.__state = state; self.__value = value;
+    var cbs = self.__cbs; self.__cbs = [];
+    cbs.forEach(function(cb){ cb(); });
+  }
+  try { executor(function(v){ settle('fulfilled', v); },
+                 function(e){ settle('rejected', e); }); }
+  catch (err){ settle('rejected', err); }
+}
+__SyncPromise.prototype.then = function(onF, onR){
+  var self = this;
+  return new __SyncPromise(function(res, rej){
+    function run(){
+      try {
+        if (self.__state === 'fulfilled'){
+          res(onF ? onF(self.__value) : self.__value);
+        } else if (onR){
+          res(onR(self.__value));
+        } else {
+          rej(self.__value);
+        }
+      } catch (err){ rej(err); }
+    }
+    self.__state === 'pending' ? self.__cbs.push(run) : run();
+  });
+};
+__SyncPromise.prototype.catch = function(onR){ return this.then(null, onR); };
+__SyncPromise.resolve = function(v){ return new __SyncPromise(function(r){ r(v); }); };
+__SyncPromise.reject = function(e){ return new __SyncPromise(function(_, r){ r(e); }); };
+var Promise = __SyncPromise;
 """
 
 

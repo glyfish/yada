@@ -139,7 +139,8 @@ async def list_mcp_tools(prefix: str | tuple[str, ...] | None = None) -> None:
         # tool here opens with a one-line summary and then newline-separated paragraphs,
         # and a line that ends "...itself.\nCall this..." has no ". " to split on -- so
         # splitting the whole description ran 878 characters into open_create_report_view's
-        # routing rules and 442 into open_plot_report_view's. Line first, sentence second,
+        # routing rules and 442 into the report view's (then named
+        # open_plot_report_view). Line first, sentence second,
         # which is also what the variable has always claimed to hold.
         first_line = (tool.description or "").strip().split("\n")[0].split(". ")[0]
         # The full stop goes back on only when splitting took one off. A summary that is

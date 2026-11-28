@@ -97,7 +97,7 @@ from mcp_server.report_tools import register as register_report_tools  # noqa: E
 from mcp_server.request_log import install as install_request_log  # noqa: E402
 from mcp_server.plot_app import HTML as PLOT_APP_HTML, app_meta, meta_for
 from mcp_server.series_picker_app import HTML as SERIES_PICKER_HTML  # noqa: E402
-from mcp_server.report_picker_app import HTML as REPORT_PICKER_HTML  # noqa: E402
+from mcp_server.report_manage_app import HTML as REPORT_MANAGE_HTML  # noqa: E402
 
 from lib.logger import get_logger  # noqa: E402
 
@@ -151,7 +151,7 @@ SERIES_PICKER_URI = "ui://yada/series-picker"
 #: The report picker: the caller's saved reports as a table, which hands the chosen one
 #: back to the model through `ui/message` so the ORDINARY plot path draws it. A page
 #: cannot mount another page, so this is the only route that avoids a second renderer.
-REPORT_PICKER_URI = "ui://yada/report-picker"
+REPORT_MANAGE_URI = "ui://yada/report-manage"
 
 apps = Apps()
 
@@ -165,9 +165,9 @@ _APP_PAGES = [
     (SERIES_PICKER_URI, SERIES_PICKER_HTML, "yada-series-picker",
      "yada report builder",
      "Select series from a search and save them as a report."),
-    (REPORT_PICKER_URI, REPORT_PICKER_HTML, "yada-report-picker",
-     "yada report picker",
-     "Pick one of the caller's saved reports and plot it."),
+    (REPORT_MANAGE_URI, REPORT_MANAGE_HTML, "yada-report-manage",
+     "yada report manager",
+     "Pick one of the caller's saved reports and plot, edit or delete it."),
 ]
 
 
@@ -434,7 +434,7 @@ _initialize()
 register_document_tools(server)
 register_fred_tools(server, SERIES_PICKER_URI, _bind(SERIES_PICKER_URI))
 register_series_tools(server, PLOT_URI, _bind(PLOT_URI))
-register_report_tools(server, REPORT_PICKER_URI, _bind(REPORT_PICKER_URI))
+register_report_tools(server, REPORT_MANAGE_URI, _bind(REPORT_MANAGE_URI))
 install_request_log(server)
 
 

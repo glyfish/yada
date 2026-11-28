@@ -1,9 +1,9 @@
-"""The report-picker App: registered, bound, and fed a payload it can read.
+"""The report-manage App: registered, bound, and fed a payload it can read.
 
 Companion to `test_series_picker_app.py`, pinning the same silent failures one surface
 over, plus two that are specific to this page.
 
-The first is drift. `list_reports` and `open_plot_report_view` return the same rows and
+The first is drift. `list_reports` and `open_manage_report_view` return the same rows and
 differ only in the App binding, because the client reads that binding off its cached
 `tools/list` entry and cannot decide it per result -- so a flag on `list_reports` could
 not open a view and a second tool is the only shape available. Two tools returning one
@@ -43,13 +43,13 @@ def resource_uris():
 
 # ---------- the page exists and is served ----------
 
-def test_the_picker_page_is_registered(resource_uris):
-    assert S.REPORT_PICKER_URI in resource_uris
+def test_the_manage_page_is_registered(resource_uris):
+    assert S.REPORT_MANAGE_URI in resource_uris
 
 
 def test_all_three_app_pages_are_served(resource_uris):
     assert {S.PLOT_URI, S.SERIES_PICKER_URI,
-            S.REPORT_PICKER_URI} <= set(resource_uris)
+            S.REPORT_MANAGE_URI} <= set(resource_uris)
 
 
 def test_every_registered_page_is_stamped_with_its_own_build():
@@ -64,18 +64,18 @@ def test_every_registered_page_is_stamped_with_its_own_build():
 
 # ---------- the binding Goose actually reads ----------
 
-def test_the_opener_is_bound_to_the_report_picker_page(tools):
+def test_the_opener_is_bound_to_the_report_manage_page(tools):
     """`get_tool_resource_uri` reads _meta['ui']['resourceUri'] and nothing else."""
-    meta = tools["open_plot_report_view"].meta or {}
+    meta = tools["open_manage_report_view"].meta or {}
     assert meta.get("ui") == {
-        "resourceUri": S.REPORT_PICKER_URI, "visibility": ["model", "app"],
+        "resourceUri": S.REPORT_MANAGE_URI, "visibility": ["model", "app"],
     }
 
 
 def test_the_three_pages_are_not_crossed(tools):
     """Three (uri, meta) pairs threaded through three register() calls."""
     expected = {
-        "open_plot_report_view": S.REPORT_PICKER_URI,
+        "open_manage_report_view": S.REPORT_MANAGE_URI,
         "open_create_report_view": S.SERIES_PICKER_URI,
         "plot": S.PLOT_URI,
         "plot_report": S.PLOT_URI,
@@ -87,7 +87,7 @@ def test_the_three_pages_are_not_crossed(tools):
 
 
 def test_the_plain_report_tools_advertise_no_page(tools):
-    """Only the opener may mount the picker. `list_reports` returning the same rows
+    """Only the opener may mount the page. `list_reports` returning the same rows
     with a binding would mount it on every ordinary listing."""
     for name in ("list_reports", "search_reports", "create_report", "delete_report"):
         assert not ((tools[name].meta or {}).get("ui") or {}).get("resourceUri"), name
@@ -107,29 +107,29 @@ def test_without_a_bound_page_the_opener_is_not_registered():
     bare = MCPServer("test", version="0")
     report_tools.register(bare)
     names = {t.name for t in asyncio.run(bare.list_tools())}
-    assert "open_plot_report_view" not in names
+    assert "open_manage_report_view" not in names
     assert "list_reports" in names
 
 
 def test_with_a_bound_page_the_opener_is_registered():
     import asyncio
     bound = MCPServer("test", version="0")
-    report_tools.register(bound, S.REPORT_PICKER_URI, S._bind(S.REPORT_PICKER_URI))
+    report_tools.register(bound, S.REPORT_MANAGE_URI, S._bind(S.REPORT_MANAGE_URI))
     names = {t.name for t in asyncio.run(bound.list_tools())}
-    assert "open_plot_report_view" in names
+    assert "open_manage_report_view" in names
 
 
 # ---------- the payload the page reads ----------
 
 def test_the_opener_publishes_an_output_schema(tools):
     """Without one the reply is text-only and the App's structuredContent is None."""
-    assert tools["open_plot_report_view"].output_schema is not None
+    assert tools["open_manage_report_view"].output_schema is not None
 
 
 def test_the_opener_steers_the_model_off_plotting_it_itself(tools):
     """The view asks for the plot once the user picks. A model that also calls
     plot_report charts a report nobody chose, and says nothing about having done so."""
-    d = tools["open_plot_report_view"].description or ""
+    d = tools["open_manage_report_view"].description or ""
     assert "plot_report" in d
     assert "STOP" in d
 
@@ -141,7 +141,7 @@ def test_the_opener_and_list_reports_cannot_drift():
     with identity.scoped(identity.Caller(user_id="00000000-0000-0000-0000-000000000000",
                                          name="nobody")):
         a = asyncio.run(S.server.call_tool("list_reports", {}))
-        b = asyncio.run(S.server.call_tool("open_plot_report_view", {}))
+        b = asyncio.run(S.server.call_tool("open_manage_report_view", {}))
     assert a.structured_content == b.structured_content
 
 
@@ -150,7 +150,7 @@ def test_the_rows_carry_every_column_the_table_draws():
     from apps.core import identity
     with identity.scoped(identity.Caller(user_id="ee4981fd-0692-4d3b-8da2-3839f5db372e",
                                          name="troy")):
-        r = asyncio.run(S.server.call_tool("open_plot_report_view", {}))
+        r = asyncio.run(S.server.call_tool("open_manage_report_view", {}))
     sc = r.structured_content or {}
     assert sc.get("status") == "ok"
     rows = sc.get("reports") or []
@@ -167,15 +167,15 @@ def test_the_envelope_key_is_the_one_the_page_reads():
     from apps.core import identity
     with identity.scoped(identity.Caller(user_id="00000000-0000-0000-0000-000000000000",
                                          name="nobody")):
-        r = asyncio.run(S.server.call_tool("open_plot_report_view", {}))
+        r = asyncio.run(S.server.call_tool("open_manage_report_view", {}))
     assert "reports" in (r.structured_content or {})
-    assert "reports" in S.REPORT_PICKER_HTML
+    assert "reports" in S.REPORT_MANAGE_HTML
 
 
 @pytest.mark.parametrize("field", ROW_FIELDS)
 def test_the_page_mentions_every_field_it_reads(field):
     """A field renamed in `_row` would blank a column silently."""
-    assert field in S.REPORT_PICKER_HTML
+    assert field in S.REPORT_MANAGE_HTML
 
 
 # ---------- the hand-off, as far as it can be checked without a client ----------
@@ -184,12 +184,12 @@ def test_the_page_hands_off_through_ui_message_not_a_proxied_call():
     """A page cannot mount another page: mounting is decided from _meta.goose.mcpApp,
     which goosed synthesizes, and a proxied tools/call runs no mount logic at all. So
     the chart has to come from the ordinary path, driven by ui/message."""
-    assert "ui/message" in S.REPORT_PICKER_HTML
-    assert "tools/call" not in S.REPORT_PICKER_HTML
+    assert "ui/message" in S.REPORT_MANAGE_HTML
+    assert "tools/call" not in S.REPORT_MANAGE_HTML
 
 
 def test_the_page_leaves_fullscreen_before_handing_off():
     """The chart mounts as a new transcript row UNDER this page, so staying in the
     overlay would hide the thing the user asked for. The frame itself cannot be torn
     down -- Goose never sends a teardown and never calls teardownResource."""
-    assert "'inline'" in S.REPORT_PICKER_HTML
+    assert "'inline'" in S.REPORT_MANAGE_HTML

@@ -119,8 +119,8 @@ def register(server, picker_uri: str | None = None,
     def list_reports() -> dict[str, Any]:
         return _list("list_reports")
 
-    def open_plot_report_view() -> dict[str, Any]:
-        return _list("open_plot_report_view")
+    def open_manage_report_view() -> dict[str, Any]:
+        return _list("open_manage_report_view")
 
     def search_reports(query: str) -> dict[str, Any]:
         started = perf_counter()
@@ -339,23 +339,38 @@ def register(server, picker_uri: str | None = None,
     # in a collapsed accordion and nothing says the page was missing.
     if picker_uri and picker_meta is not None:
         server.add_tool(
-            open_plot_report_view, name="open_plot_report_view",
+            open_manage_report_view, name="open_manage_report_view",
             meta=picker_meta,
             description=(
-                "Open the plot-report view: the caller's saved reports as a table they "
-                "pick from, which then plots the one they chose.\n"
-                "Takes no arguments — it returns every report the caller has, and the "
-                "view filters them in the browser by title, description or series id.\n"
-                "Use this when the user wants to CHOOSE which report to plot — 'in a "
-                "plot time series report view show me my reports', 'let me pick a "
-                "report to chart', or any request naming a report view. When the user "
-                "has already named one report, call plot_report directly instead; this "
-                "view is for choosing among several.\n"
-                "STOP after calling this. Do NOT call plot_report yourself: the view "
-                "asks for the plot itself once the user picks, and calling it here "
-                "would chart a report nobody chose. The user's pick arrives as a new "
-                "request naming its report_id."),
+                "Open the manage-report VIEW: the caller's saved reports as a table they "
+                "pick a row from and act on. Today that action is plotting: they click "
+                "Plot and the page sends this conversation a new user turn naming that "
+                "report_id — it writes nothing itself.\n"
+                "Call this — not list_reports — on either shape: the request names a "
+                "VIEW, table, picker or manager over reports that ALREADY EXIST ('open "
+                "the report manager'); or it asks for a saved report to be acted on and "
+                "leaves WHICH ONE undecided ('plot one of my reports') — choose for them "
+                "and you chart a report they never picked. Titles are not unique and "
+                "matching is a SUBSTRING, so 'GDP' finds both 'GDP Overview' and 'GDP "
+                "Deflator' — the table settles by eye what text spends a turn listing.\n"
+                "A report they already named ('plot my housing report') is plot_report: "
+                "UUID first, then a case-insensitive title substring, refused when "
+                "ambiguous rather than guessed; the view only makes them re-pick it. A "
+                "question asked in words ('what reports do I have?') is list_reports or "
+                "search_reports — metadata only, answered in the reply; a view answers "
+                "nothing until a click. BUILDING a new report is open_create_report_view; "
+                "this view lists only what exists and never searches FRED.\n"
+                "- No arguments: it returns every report the caller has, owner-scoped "
+                "from the bearer token, and the page filters them IN THE BROWSER by "
+                "title, description or member series id — no tool filters reports by "
+                "content, and search_reports matches titles and ids only.\n"
+                "STOP and say the view is open. Do NOT call plot_report yourself: nobody "
+                "has chosen, so you chart a row they never selected and their pick then "
+                "draws a second; that pick arrives as its own user turn carrying the "
+                "report_id, so plot it then. The page has no rename, re-tag or delete "
+                "control: do not offer those — set_report_metadata and delete_report "
+                "still do them."),
         )
-        names.append("open_plot_report_view")
+        names.append("open_manage_report_view")
 
     logger.info("Report tools registered: " + ", ".join(names))

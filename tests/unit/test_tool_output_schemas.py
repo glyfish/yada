@@ -21,7 +21,7 @@ from mcp.server.mcpserver import MCPServer
 import mcp_server.report_tools as report_tools
 
 
-#: The report tools registered unconditionally. `open_plot_report_view` is deliberately
+#: The report tools registered unconditionally. `open_manage_report_view` is deliberately
 #: absent: it is registered only when an App page is bound to it, so a server with no
 #: picker page does not advertise a view the client cannot resolve.
 REPORT_TOOLS = [
