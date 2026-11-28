@@ -112,6 +112,10 @@ HTML = r"""<!doctype html>
  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
  .field label{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
  .bar{display:flex;gap:8px;align-items:center;justify-content:space-between}
+ /* Owned by refresh(), which is why it is not #status: say() writes progress and
+    errors there, and a hint that recomputes on every keystroke would wipe out
+    "Could not fetch X. Deselect those and retry." as soon as the user reacted to it. */
+ .need{font-size:12px;color:var(--muted);text-align:right}
  button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);
    background:var(--field);color:inherit;cursor:pointer}
  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -121,6 +125,14 @@ HTML = r"""<!doctype html>
  .status.good{color:var(--good)}
  .meta{color:var(--muted);font-size:11px;border-top:1px solid var(--line);padding-top:6px}
  .empty{color:var(--muted);text-align:center;padding:14px}
+ /* The envelope's own escape hatch, rendered. Buttons wrap: a FRED category path
+    runs to 'International Data > Indicators > Prices > Consumer Price Indexes >
+    Housing', which no single line holds. */
+ #choices{display:flex;flex-direction:column;gap:4px;font-size:12px}
+ #choices .lbl{color:var(--muted)}
+ #choices .opts{display:flex;flex-wrap:wrap;gap:5px}
+ #choices button.opt{font-size:12px;padding:3px 9px;text-align:left;
+   max-width:100%;white-space:normal}
  .hide{display:none}
  #done{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);
    border-top:1px solid var(--line);padding-top:6px;margin-top:2px}
@@ -143,6 +155,8 @@ HTML = r"""<!doctype html>
     <h1 id="head">Create Time Series Report</h1>
     <div class="sub" id="sub">Waiting for search results&hellip;</div>
   </div>
+
+  <div id="choices" class="hide"></div>
 
   <div id="picker">
     <input id="filter" type="text" placeholder="Filter by id, title or units&hellip;"
@@ -176,6 +190,7 @@ HTML = r"""<!doctype html>
 
     <div class="bar" style="margin-top:8px">
       <div class="status" id="status"></div>
+      <div class="need" id="need"></div>
       <button id="create" class="primary" disabled>Create</button>
     </div>
   </div>
@@ -271,6 +286,80 @@ function describeSearch(){
   return bits.join(' + ');
 }
 
+// ---- dead ends that are one click from resolved --------------------------------
+// `available` is the envelope's own escape hatch: on ambiguous_filter it carries the
+// category paths that DO exist ('housing' is four of them), on unresolvable_filter the
+// top-level names, and on no_match the series whose titles match SOME of the words.
+// The tool's `detail` tells the reader to "call again with one of the paths in
+// `available`" -- and this page rendered the detail and not the paths, so for an
+// ambiguous category the instruction pointed at nothing on screen, and for a failed
+// query it pointed "above" at content that was never drawn. Each value is now a button
+// that re-runs the search HERE, which is the one thing the chat cannot do on the
+// user's behalf: a proxied call never reaches the transcript, so the model does not
+// learn the user resolved it and cannot pick up where they left off.
+function searchLimit(){
+  // The table's size, not search_fred's default of 10 -- this is still a picker.
+  return (envelope && envelope.limit) || (toolArgs && toolArgs.limit) || 100;
+}
+
+function argsFor(key, value){
+  // Two shapes, and the key says which. Anything beginning "category" is a path or a
+  // root name; anything else is a suggestion rendered "ICSA — Initial Claims", whose
+  // id is the first token. Split on whitespace rather than on the separator so the em
+  // dash's encoding cannot break it, and because a series_id never contains a space.
+  // search_fred matches an exact series_id as well as title text.
+  if (key.indexOf('category') === 0) return {category: value, limit: searchLimit()};
+  return {query: String(value).split(/\s/)[0], limit: searchLimit()};
+}
+
+function showChoices(env){
+  var box = $('choices'), avail = (env && env.available) || {};
+  box.textContent = '';
+  var keys = Object.keys(avail).filter(function(k){ return (avail[k] || []).length; });
+  if (!keys.length){ box.classList.add('hide'); return; }
+  keys.forEach(function(key){
+    var lbl = document.createElement('div');
+    lbl.className = 'lbl';
+    lbl.textContent = key + ':';
+    box.appendChild(lbl);
+    var opts = document.createElement('div');
+    opts.className = 'opts';
+    avail[key].forEach(function(v){
+      var b = document.createElement('button');
+      b.className = 'opt';
+      b.textContent = v;
+      b.addEventListener('click', function(){ research(argsFor(key, v), v); });
+      opts.appendChild(b);
+    });
+    box.appendChild(opts);
+  });
+  box.classList.remove('hide');
+}
+
+// Re-run the search in place. `render` already takes a CallToolResult and reads it
+// three ways, and the proxy returns exactly that shape, so the host's notification
+// and this share one path rather than growing a second reader.
+function research(args, label){
+  $('choices').classList.add('hide');
+  // The header, not say(): #status lives inside #picker, which is hidden whenever
+  // there is nothing to pick -- which is precisely when these buttons are on screen.
+  $('sub').textContent = 'Searching ' + (label || '') + '…';
+  reportSize();
+  rpc('tools/call', {name: 'search_fred', arguments: args}, 120000)
+    .then(function(res){
+      // Replaces what the search WAS, so the header and a second re-search describe
+      // this search rather than the one the model originally ran.
+      toolArgs = args;
+      render(res);
+    })
+    .catch(function(err){
+      $('sub').textContent = 'Could not search again: '
+        + ((err && err.message) || String(err));
+      showChoices(envelope);
+      reportSize();
+    });
+}
+
 function render(result){
   envelope = rowsFrom(result);
   if (!envelope){
@@ -289,6 +378,12 @@ function render(result){
       + ' matches, most popular first'
     : (envelope.detail || 'Nothing matched.');
   $('sub').textContent = what ? head + ' · ' + what : head;
+  showChoices(envelope);
+  // With no rows there is nothing to tick, so the filter, the table and the whole form
+  // below it are noise. Hidden rather than left empty, which is what made an ambiguous
+  // category read as a broken view: a detail line nobody could act on, over a table
+  // with a "No series yet" placeholder in it.
+  $('picker').classList.toggle('hide', all.length === 0);
   // No prefilled title. Deriving one from the search produced report names like
   // "Prices > House Price Indexes" -- a category path, not a title, and identical for
   // every report built from the same search, which makes resolving a report by title
@@ -363,9 +458,19 @@ function shown(){
 function applyFilter(){ draw(shown()); refresh(); }
 
 function refresh(){
-  var n = sel.size;
-  $('create').disabled = n === 0;
+  var n = sel.size, titled = $('title').value.trim().length > 0;
+  // BOTH, not just a selection. create_report refuses an untitled report and the click
+  // handler used to be where the user found that out -- which meant the one control
+  // that looked ready was the one that could not work. Disabled instead, with the
+  // reason on screen: a disabled button explains nothing by itself, and this form has
+  // two requirements whose fields sit at opposite ends of the card.
+  $('create').disabled = n === 0 || !titled;
   $('create').textContent = n ? 'Create (' + n + ')' : 'Create';
+  // Silent in the initial state, where both are obviously unmet and a prompt would be
+  // nagging. Only once the user has done one of the two is the other one news.
+  $('need').textContent = (n && !titled) ? 'Give the report a title'
+                        : (!n && titled) ? 'Select at least one series'
+                        : '';
   var vis = shown();
   $('all').checked = vis.length > 0 && vis.every(function(r){ return sel.has(r.series_id); });
   // Default the range to the earliest start in the selection, as the browser form does.
@@ -378,6 +483,9 @@ function refresh(){
 }
 
 $('filter').addEventListener('input', applyFilter);
+// Not applyFilter: the title does not filter anything, and redrawing the table on
+// every keystroke would drop focus out of the field being typed into.
+$('title').addEventListener('input', refresh);
 $('from').addEventListener('input', function(){ $('from').dataset.touched = '1'; });
 $('all').addEventListener('change', function(){
   var on = $('all').checked;

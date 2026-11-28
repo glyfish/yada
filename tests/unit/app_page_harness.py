@@ -1,0 +1,261 @@
+"""Run an App page's JavaScript against a stub DOM, and drive it like a user.
+
+`test_app_pages_parse.py` proves a page PARSES. That is the floor, and it was built
+after a stray quote shipped a page that parsed as markup and never evaluated a line.
+It cannot see a page that parses and then does the wrong thing -- a Create button
+enabled when it should not be, a listener wired to the wrong element, a handler that
+throws on the first real payload and leaves the card frozen. Those failures are also
+silent: the page mounts, the markup renders, and nothing anywhere reports an error.
+
+So this is the next floor up: enough of a browser to get the page's IIFE to the end of
+its top-level code, keep the listeners it registered, and let a test fire events at
+them and read the DOM back.
+
+What it is NOT: a browser. There is no layout, no CSS, no real event propagation, and
+geometry is whatever the stub says. A test that depends on any of those is lying. What
+it gives is the logic: which elements a handler reads, what it writes, and whether it
+throws.
+
+The engine is whatever the machine has -- `node`, else JavaScriptCore via macOS
+`osascript`. With neither, the caller skips, because a machine that cannot run the
+check must not be able to report a green page.
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S)
+
+
+def engine():
+    node = shutil.which("node")
+    if node:
+        return ("node", node)
+    if sys.platform == "darwin":
+        osa = shutil.which("osascript")
+        if osa:
+            return ("osascript", osa)
+    return None
+
+
+#: A DOM thin enough to read in one sitting and thick enough to run these pages.
+#:
+#: Elements are created on demand by id, so a test never transcribes the markup -- but
+#: `seed` lists the ids the page's own HTML declares, so a typo in the page (`$('ttile')`)
+#: shows up as an element nobody seeded rather than silently working.
+SHIM = r"""
+var __log = [], __posted = [], __errors = [];
+
+function __el(tag, id){
+  var e = {
+    tagName: (tag || 'div').toUpperCase(), id: id || '', value: '', checked: false,
+    disabled: false, textContent: '', innerHTML: '', hidden: false, title: '',
+    dataset: {}, style: {}, children: [], parent: null, __listeners: {},
+    __seeded: false, className: ''
+  };
+  e.classList = {
+    add: function(){ for (var i=0;i<arguments.length;i++){
+        if (e.__classes.indexOf(arguments[i]) < 0) e.__classes.push(arguments[i]); } e.__sync(); },
+    remove: function(){ for (var i=0;i<arguments.length;i++){
+        var k = e.__classes.indexOf(arguments[i]); if (k >= 0) e.__classes.splice(k,1); } e.__sync(); },
+    contains: function(c){ return e.__classes.indexOf(c) >= 0; },
+    toggle: function(c, force){
+      var on = (force === undefined) ? (e.__classes.indexOf(c) < 0) : !!force;
+      on ? e.classList.add(c) : e.classList.remove(c); return on; }
+  };
+  e.__classes = [];
+  e.__sync = function(){ e.className = e.__classes.join(' '); };
+  e.addEventListener = function(type, fn){
+    (e.__listeners[type] = e.__listeners[type] || []).push(fn);
+  };
+  e.removeEventListener = function(type, fn){
+    var a = e.__listeners[type] || [];
+    var i = a.indexOf(fn); if (i >= 0) a.splice(i, 1);
+  };
+  e.appendChild = function(c){ c.parent = e; e.children.push(c); return c; };
+  e.append = function(){ for (var i=0;i<arguments.length;i++) e.appendChild(arguments[i]); };
+  e.querySelector = function(){ return e.children[0] || __el('div',''); };
+  e.querySelectorAll = function(){ return e.children.slice(); };
+  e.focus = function(){ __log.push('focus:' + e.id); };
+  e.getBoundingClientRect = function(){ return {height: e.__height || 0, width: 600,
+                                                top: 0, left: 0}; };
+  e.scrollHeight = 0;
+  e.__fire = function(type, ev){
+    (e.__listeners[type] || []).forEach(function(fn){
+      try { fn(ev || {target: e, type: type}); }
+      catch (err){ __errors.push(e.id + '/' + type + ': ' + (err && err.message || err)); }
+    });
+    return (e.__listeners[type] || []).length;
+  };
+  return e;
+}
+
+var __byId = {};
+function __get(id){
+  if (!__byId[id]) __byId[id] = __el('div', id);
+  return __byId[id];
+}
+
+var document = {
+  __el: __el,
+  getElementById: function(id){ return __get(id); },
+  createElement: function(tag){ return __el(tag, ''); },
+  documentElement: __el('html', ''),
+  body: __el('body', ''),
+  addEventListener: function(t, fn){ document.body.addEventListener(t, fn); },
+  removeEventListener: function(t, fn){ document.body.removeEventListener(t, fn); }
+};
+document.documentElement.setAttribute = function(k, v){ __log.push('attr:' + k + '=' + v); };
+document.body.__height = 300;
+
+var __winListeners = {};
+var window = {
+  addEventListener: function(type, fn){
+    (__winListeners[type] = __winListeners[type] || []).push(fn);
+  },
+  removeEventListener: function(type, fn){
+    var a = __winListeners[type] || []; var i = a.indexOf(fn); if (i >= 0) a.splice(i, 1);
+  },
+  matchMedia: function(){ return {matches: false}; },
+  innerWidth: 1200, innerHeight: 800
+};
+function __fireWindow(type, data){
+  var n = 0;
+  (__winListeners[type] || []).forEach(function(fn){
+    n++;
+    try { fn({data: data, source: null, type: type}); }
+    catch (err){ __errors.push('window/' + type + ': ' + (err && err.message || err)); }
+  });
+  return n;
+}
+
+var parent = {postMessage: function(msg){ __posted.push(msg); }};
+var performance = {now: function(){ return 1234.5; }};
+var navigator = {language: 'en-US', maxTouchPoints: 0, userAgent: 'harness'};
+var __timers = [];
+function setTimeout(fn, ms){ __timers.push({fn: fn, ms: ms}); return __timers.length; }
+function clearTimeout(){ }
+function requestAnimationFrame(fn){ __timers.push({fn: fn, ms: 0}); }
+"""
+
+
+#: `<tag ... id="x" ...>` -- enough to find the element and read its own attributes.
+TAG_WITH_ID = re.compile(r"<(\w+)\b([^>]*\bid=\"([\w-]+)\"[^>]*)>", re.S)
+ATTR = re.compile(r'(\w[\w-]*)\s*=\s*"([^"]*)"')
+
+
+def seeds_from_markup(html: str) -> dict[str, dict]:
+    """Every id the page's own HTML declares, with the initial state it declares.
+
+    Without this the stub invents every element with `disabled:false`, and a button the
+    markup ships DISABLED reads as enabled -- which is the one thing a test about a
+    disabled button must not get wrong. Bare attributes (`disabled`, `checked`) carry no
+    value in HTML, so they are matched separately from the quoted ones.
+    """
+    out: dict[str, dict] = {}
+    for tag, attrs, ident in TAG_WITH_ID.findall(html):
+        quoted = dict(ATTR.findall(attrs))
+        out[ident] = {
+            "tag": tag,
+            "value": quoted.get("value", ""),
+            "cls": quoted.get("class", ""),
+            "disabled": re.search(r"\bdisabled\b(?!\s*=)", attrs) is not None,
+            "checked": re.search(r"\bchecked\b(?!\s*=)", attrs) is not None,
+        }
+    return out
+
+
+def _driver(page_script: str, seeds: dict[str, dict], steps: str) -> str:
+    """The whole program: shim, the page's own script, then the test's steps."""
+    lines = []
+    for ident, spec in seeds.items():
+        lines.append(
+            f"(function(){{ var e = __get({json.dumps(ident)});"
+            f" e.__seeded = true; e.tagName = {json.dumps(spec['tag'].upper())};"
+            f" e.value = {json.dumps(spec['value'])};"
+            f" e.disabled = {str(spec['disabled']).lower()};"
+            f" e.checked = {str(spec['checked']).lower()};"
+            + (f" e.classList.add.apply(null, {json.dumps(spec['cls'].split())});"
+               if spec["cls"].strip() else "")
+            + " }());")
+    seeds_js = "\n".join(lines)
+    return (
+        SHIM
+        + "\n" + seeds_js
+        + "\n/* ---- the page's own script ---- */\n"
+        + "var __pageError = null;\n"
+        + "try {\n" + page_script + "\n} catch (e) { __pageError = String(e && e.stack || e); }\n"
+        + "\n/* ---- the test's steps ---- */\n"
+        + "var __result = {};\n"
+        + "try {\n" + steps + "\n} catch (e) { __result.stepError = String(e && e.stack || e); }\n"
+        + "__result.pageError = __pageError;\n"
+        + "__result.errors = __errors;\n"
+        + "__result.posted = __posted.map(function(m){ return m && m.method || '(reply)'; });\n"
+        + "__result.unseeded = Object.keys(__byId).filter(function(k){ return !__byId[k].__seeded; });\n"
+    )
+
+
+def run(html: str, steps: str) -> dict:
+    """Execute `html`'s script, run `steps`, and return the `__result` object.
+
+    `steps` is JavaScript. It may touch anything the shim exposes: `__get(id)` for an
+    element, `el.__fire(type, event)` to dispatch, `__fireWindow(type, data)` for a
+    host message, `__posted` for what the page sent the host. Assign what the test
+    needs to `__result`.
+
+    The returned `unseeded` list is the typo detector: an id the SCRIPT touched that the
+    page's own MARKUP does not declare. `$(\'ttile\')` lands there instead of silently
+    working against an element the stub invented.
+    """
+    kind, exe = engine()
+    blocks = SCRIPT.findall(html)
+    if not blocks:
+        raise AssertionError("no <script> body in the page")
+    program = _driver("\n".join(blocks), seeds_from_markup(html), steps)
+
+    if kind == "node":
+        # The page is a classic script that declares `var document` etc. In node those
+        # collide with the real globals, so the whole program runs inside a function.
+        program = ("(function(){\n" + program
+                   + "\nconsole.log(JSON.stringify(__result));\n})();\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
+            fh.write(program)
+            path = fh.name
+        try:
+            done = subprocess.run([exe, path], capture_output=True, text=True, timeout=60)
+            if done.returncode != 0:
+                raise AssertionError(f"node failed: {done.stderr.strip()[:2000]}")
+            return json.loads(done.stdout.strip().splitlines()[-1])
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+    # JavaScriptCore via JXA. The program is read from a file rather than passed with
+    # -e, which has a length limit these pages exceed.
+    program = ("(function(){\n" + program
+               + "\nreturn JSON.stringify(__result);\n})();\n")
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
+        fh.write(program)
+        path = fh.name
+    try:
+        jxa = (
+            "ObjC.import('Foundation');\n"
+            f"var p = {json.dumps(path)};\n"
+            "var s = ObjC.unwrap($.NSString."
+            "stringWithContentsOfFileEncodingError(p, $.NSUTF8StringEncoding, null));\n"
+            "var out;\n"
+            "try { out = eval(s); } catch (e) { out = JSON.stringify("
+            "{harnessError: String(e && e.message || e)}); }\n"
+            "out\n"
+        )
+        done = subprocess.run([exe, "-l", "JavaScript", "-e", jxa],
+                              capture_output=True, text=True, timeout=60)
+        if done.returncode != 0:
+            raise AssertionError(f"osascript failed: {done.stderr.strip()[:2000]}")
+        return json.loads(done.stdout.strip())
+    finally:
+        Path(path).unlink(missing_ok=True)

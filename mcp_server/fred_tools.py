@@ -113,9 +113,18 @@ def _tool_call(tool: str, arguments: dict, run: Callable[[], Any]) -> Any:
 #: Every resolution step, tried in order. A category is named three ways in practice --
 #: by its own name ("Housing"), by its full path, or by a fragment of one -- and the model
 #: picks whichever the previous reply showed it.
+#: Tried in order; the first rung that matches exactly one category wins, and the first
+#: that matches several reports them as candidates. PATH BEFORE NAME, because a path is
+#: the more specific identifier and the reverse made two top-level categories
+#: unreachable by any argument at all: a root's `category_path` IS its `category_name`,
+#: so "Money, Banking, & Finance" matched two rows by name -- the root, and the one under
+#: International Data > Indicators -- and returned ambiguous_filter without ever trying
+#: the path rung that matches the root alone. The candidate list then contained the bare
+#: name itself, so the one next step the tool offered looped straight back to the same
+#: ambiguity. Only outcomes where a string is exactly one category's path change.
 _RESOLVERS = (
-    ("exact name", "lower(category_name) = lower(:v)"),
     ("exact path", "lower(category_path) = lower(:v)"),
+    ("exact name", "lower(category_name) = lower(:v)"),
     ("path contains", "category_path ILIKE '%' || :v || '%'"),
 )
 
