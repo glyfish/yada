@@ -53,7 +53,11 @@ HTML = r"""<!doctype html>
  *{box-sizing:border-box}
  :root{--fg:#1a1a1a;--muted:#666;--line:rgba(0,0,0,.08);--rule:rgba(0,0,0,.22)}
  html{background:transparent}
- html,body{height:auto;min-height:100%;margin:0}
+ /* No min-height. The frame's height is whatever this page last reported, so
+    `min-height:100%` pins the body to that height and a shrink can never be measured:
+    the card would keep its fullscreen height after returning to inline, leaving a
+    screenful of blank space around a chart recapped to 720px. */
+ html,body{height:auto;margin:0}
  body{font:13px/1.5 -apple-system,system-ui,sans-serif;color:var(--fg);padding:10px}
  .wrap{display:flex;flex-direction:column;gap:10px}
  /* pre-wrap lives on the prose runs, not the whole note: inside a table it would
@@ -141,7 +145,14 @@ function rpc(method, params, ms){
 // clipped at the host's 200px default. Guarded: resizing the frame resizes the
 // body, which would otherwise re-fire this forever.
 function reportSize(){
-  var h = Math.ceil(document.documentElement.scrollHeight);
+  // The BODY's border box, not `documentElement.scrollHeight`. The latter is floored
+  // by the VIEWPORT -- which is the height this page itself last asked for -- so it
+  // can only ever grow, and this page's height is not monotonic: --plot-max goes from
+  // 720px to none on fullscreen and back, so a 2529px-tall PNG shrinks by thousands
+  // of pixels on the way back to inline. Measured that way the shrink is never
+  // reported and the inline card keeps its fullscreen height.
+  var b = document.body;
+  var h = Math.ceil(b.getBoundingClientRect().height || b.scrollHeight);
   if (Math.abs(h - lastH) < 2) return;
   lastH = h;
   notify('ui/notifications/size-changed', {height: h});

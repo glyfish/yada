@@ -235,7 +235,8 @@ def register(server, picker_uri: str | None = None,
             "it never narrows it. Pass false only to keep a deliberately narrow "
             "window, and expect the new series to be clipped to it.\n"
             "Use this when the user wants another series on an existing report. To "
-            "start a new one, use create_report."),
+            "start a new one, use create_report, or open_create_report_view when the "
+            "user should pick the series."),
     )
 
     server.add_tool(
@@ -271,16 +272,23 @@ def register(server, picker_uri: str | None = None,
             "- date_from / date_to: optional ISO dates. Leave date_to empty to keep "
             "the report tracking the latest data.\n"
             "- tags: short labels the USER asked for, e.g. [\"energy\", \"inflation\"]. "
-            "Use the words they used; do not invent a taxonomy and do not tag a report "
-            "they said nothing about. Tags are lowercased and deduped on write, and "
-            "they are what a later search filters on, so a tag nobody asked for makes "
-            "the report findable under a name the user never said.\n"
+            "Use the words they used; do not invent a taxonomy and do not tag a "
+            "report they said nothing about. Tags are lowercased and deduped on "
+            "write, and they are what a later search filters on, so a tag nobody "
+            "asked for makes the report findable under a name the user never said.\n"
             "- note: a remark the user dictated about the report. Not a summary you "
             "wrote, and not the description — report_description says what the report "
             "is, note records what they said about it.\n"
             "Use this when the user wants to keep a set of series together, or asks "
-            "to make or save a report. For a one-off chart use plot_series instead — "
-            "it needs no report."),
+            "to make or save a report whose series the request already fixes. For a "
+            "one-off chart use plot_series instead — it needs no report.\n"
+            "Fixed means the request names the series, or gives a rule needing no "
+            "judgement ('the 5 most popular housing series'); the path is then "
+            "search_fred, then fetch_fred_series, then this. When it asks for a "
+            "report on a topic and leaves the picking to the user ('a report on "
+            "housing prices'), call open_create_report_view instead — choosing a few "
+            "here puts series on their report they never chose, and that view saves "
+            "the report itself."),
     )
 
     server.add_tool(

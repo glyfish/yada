@@ -135,8 +135,18 @@ async def list_mcp_tools(prefix: str | tuple[str, ...] | None = None) -> None:
     for tool in tools.tools:
         if prefixes and not tool.name.startswith(tuple(prefixes)):
             continue
-        first_line = (tool.description or "").strip().split(". ")[0]
-        print(f"{tool.name}: {first_line}.")
+        # The first SENTENCE OF THE FIRST LINE, not of the whole description. Every
+        # tool here opens with a one-line summary and then newline-separated paragraphs,
+        # and a line that ends "...itself.\nCall this..." has no ". " to split on -- so
+        # splitting the whole description ran 878 characters into open_create_report_view's
+        # routing rules and 442 into open_plot_report_view's. Line first, sentence second,
+        # which is also what the variable has always claimed to hold.
+        first_line = (tool.description or "").strip().split("\n")[0].split(". ")[0]
+        # The full stop goes back on only when splitting took one off. A summary that is
+        # the whole first line still ends with its own, and appending unconditionally
+        # printed "...saves the report itself..".
+        stop = "" if first_line.endswith((".", "?", "!", ":")) else "."
+        print(f"{tool.name}: {first_line}{stop}\n")
 
 
 def _schema_type(spec: dict[str, Any]) -> str:
