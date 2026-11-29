@@ -72,7 +72,13 @@ function __el(tag, id){
       if (e.children.length) {
         return e.children.map(function(c){ return c.textContent; }).join('');
       }
-      return e.__text;
+      if (e.__text) return e.__text;
+      // A row built as a MARKUP STRING has no children and no assigned text, and the
+      // stub has no parser -- but a test still has to be able to say which row matched.
+      // Tags are stripped rather than parsed, which is enough to read the row back and
+      // honest about being an approximation: entities stay as written.
+      return e.__html ? String(e.__html).replace(/<[^>]*>/g, ' ')
+                                        .replace(/\s+/g, ' ').trim() : '';
     },
     set: __replaceContents, enumerable: true
   });

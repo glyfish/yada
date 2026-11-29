@@ -538,3 +538,43 @@ __result.plotted = __get('rows').children[0].className;
     _assert_clean(res)
     assert "Your unsaved edits are not in it" in res["status"]
     assert "plotted" in res["plotted"]
+
+
+# ---------- the filter reaches the fields this view can edit ----------
+
+def _filter(page, text: str) -> list[str]:
+    """The titles still shown after typing `text` into the filter box."""
+    rows = [dict(HOUSING, tags=["us", "housing"], note="quarterly refresh"),
+            dict(MACRO, tags=["energy", "commodities"], note="for the Q4 deck")]
+    res = run(page, _deliver({"status": "ok", "count": 2, "reports": rows}) + f"""
+__get('filter').value = {json.dumps(text)}; __get('filter').__fire('input');
+__result.shown = __get('rows').children.map(function(tr){{ return tr.textContent; }});
+""")
+    _assert_clean(res)
+    return res["shown"]
+
+
+@needs_engine
+@pytest.mark.parametrize("term,expected", [
+    ("energy", "MACRO"),          # a tag, in neither title nor description
+    ("commodities", "MACRO"),     # the second tag, so it is the list and not just [0]
+    ("Q4 deck", "MACRO"),         # the note
+    ("quarterly refresh", "HOUSING"),
+])
+def test_the_filter_finds_a_report_by_its_tag_or_note(page, term, expected, request):
+    """Tags and the note are the only text about a report that its title need not
+    contain -- and they are exactly what this view can now EDIT. Leaving them out of the
+    filter meant the one surface that writes them could not find what it wrote.
+    """
+    shown = _filter(page, term)
+    assert len(shown) == 1, f"{term!r} matched {len(shown)} rows: {shown}"
+    want = (HOUSING if expected == "HOUSING" else MACRO)["report_title"]
+    assert want in shown[0]
+
+
+@needs_engine
+def test_the_filter_still_matches_title_description_and_series_id(page):
+    """The three it always had; widening must not have replaced them."""
+    assert len(_filter(page, HOUSING["report_title"].lower())) == 1
+    assert len(_filter(page, "CSUSHPISA".lower())) == 1
+    assert len(_filter(page, "zzz no such text")) == 0

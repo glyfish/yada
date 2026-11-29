@@ -187,7 +187,7 @@ HTML = r"""<!doctype html>
 
   <div id="picker">
     <input id="filter" type="text"
-           placeholder="Filter by title, description or series id&hellip;"
+           placeholder="Filter by title, description, tag, note or series id&hellip;"
            autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="tablewrap">
       <table>
@@ -337,7 +337,13 @@ function members(r){
 // not say it. That is client-side only: no tool can filter reports by content today.
 function matches(r, q){
   if (!q) return true;
-  var hay = [r.report_title, r.report_description, members(r)].join(' ').toLowerCase();
+  // Tags and the note are in here because they are the only text about a report that
+  // its title does not have to contain -- a report tagged "energy" whose title says
+  // "Crude Oil Prices" was findable by neither the tag nor the word until now. They are
+  // also the fields this view can EDIT, so leaving them unsearchable meant the one
+  // surface that writes them could not find what it wrote.
+  var hay = [r.report_title, r.report_description, members(r),
+             (r.tags || []).join(' '), r.note || ''].join(' ').toLowerCase();
   return hay.indexOf(q) !== -1;
 }
 
