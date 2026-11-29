@@ -32,6 +32,7 @@ REPORT_TOOLS = [
     "add_series_to_report",
     "remove_series_from_report",
     "set_report_metadata",
+    "update_report",
 ]
 
 

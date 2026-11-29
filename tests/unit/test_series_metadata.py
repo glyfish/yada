@@ -8,6 +8,7 @@ by the same containment as a single cached series. Both are pure (no Chroma).
 from apps.agentic.core.agents.series_metadata import (
     merge_source_metadata,
     report_metadata_from_series,
+    user_metadata_block,
 )
 
 
@@ -91,3 +92,18 @@ def test_report_metadata_skips_entries_without_source_metadata():
 def test_report_metadata_empty_input():
     assert report_metadata_from_series([]) == {}
     assert report_metadata_from_series(None) == {}
+
+
+def test_a_tag_can_never_contain_a_comma():
+    """The report manager's form renders tags as one comma-separated field, which can
+    only round-trip a list whose members hold no commas. Enforced in the normalizer
+    every writer shares, rather than in that one form, because a model reaches for
+    ["oil, gas"] as readily as ["oil", "gas"] -- and stored as a single label it is
+    findable under neither word.
+    """
+    assert user_metadata_block(["oil, gas"])["tags"] == ["oil", "gas"]
+    # Dedupe and casefold survive the split, so one field cannot smuggle a duplicate in.
+    assert user_metadata_block(["Energy, energy"])["tags"] == ["energy"]
+    assert user_metadata_block(["  a , , b  "])["tags"] == ["a", "b"]
+    for stored in (user_metadata_block(["oil, gas"]), user_metadata_block(["a,b,c"])):
+        assert all("," not in t for t in stored["tags"])

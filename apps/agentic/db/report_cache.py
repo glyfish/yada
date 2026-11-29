@@ -252,6 +252,7 @@ class ReportCache:
         time_range_to: str | None = None,
         metadata: dict | None = None,
         owner: str | None = None,
+        replace_user_metadata: bool = False,
     ) -> dict | None:
         uid = cls._as_report_id(report_id)
         if uid is None:
@@ -266,19 +267,27 @@ class ReportCache:
         t = cls._table_or_raise()
         scope = cls._owned_by(owner)
 
-        # The authored block is the only part of `metadata` that is not derived from the
-        # member series, and every caller passes a freshly rebuilt catalogue --
-        # `report_metadata_from_series` takes only the series list, so it cannot carry
-        # anything forward. Reading the stored block here is what keeps a title edit or
-        # an added series from silently untagging a report; the alternative was three
-        # writers each remembering, forever. Merged per key, so setting tags does not
-        # drop a note, and an incoming key wins over the stored one.
         incoming = dict(metadata or {})
-        previous = cls._get_by_report_id_sync(report_id, owner=owner) or {}
-        carried = {**user_metadata_of(previous.get("metadata")),
-                   **user_metadata_of(incoming)}
-        if carried:
-            incoming[USER_METADATA_KEY] = carried
+        # `replace_user_metadata=True` is the only way to CLEAR the authored block, and
+        # it exists because the merge below cannot: `user_metadata_block` omits an empty
+        # key, `report_metadata_from_series` sets `user` only when the block is truthy,
+        # and the merge is per key -- so an emptied block arrives falsy and the stored
+        # value wins. A caller that passes True owns the WHOLE block, including carrying
+        # forward the key it did not touch; it is for a writer that knows the user
+        # emptied a field, not for one acting on half a sentence.
+        if not replace_user_metadata:
+            # The authored block is the only part of `metadata` that is not derived from
+            # the member series, and every caller passes a freshly rebuilt catalogue --
+            # `report_metadata_from_series` takes only the series list, so it cannot
+            # carry anything forward. Reading the stored block here is what keeps a title
+            # edit or an added series from silently untagging a report; the alternative
+            # was three writers each remembering, forever. Merged per key, so setting
+            # tags does not drop a note, and an incoming key wins over the stored one.
+            previous = cls._get_by_report_id_sync(report_id, owner=owner) or {}
+            carried = {**user_metadata_of(previous.get("metadata")),
+                       **user_metadata_of(incoming)}
+            if carried:
+                incoming[USER_METADATA_KEY] = carried
 
         stmt = (
             update(t)

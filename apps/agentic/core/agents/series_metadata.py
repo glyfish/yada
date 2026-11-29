@@ -151,13 +151,24 @@ def user_metadata_block(tags=None, note: str = "") -> dict:
     Tags are stripped, casefolded and deduped because `@>` is case-sensitive, so
     "Energy" and "energy" would otherwise be two tags that look like one. The note
     keeps its own casing: nothing matches it exactly.
+
+    A tag is also SPLIT on commas, so one can never contain one. Two reasons, and the
+    second is why it is enforced here rather than at a caller. A model that means two
+    tags reaches for `["oil, gas"]` as readily as `["oil", "gas"]`, and storing the
+    first as a single label makes it unfindable under either word. And the report
+    manager's form renders tags as one comma-separated field, which can only round-trip
+    a list whose members hold no commas: stored `["oil, gas"]` comes back as
+    `["oil", "gas"]`, so merely SELECTING that report marked the form dirty and saving
+    it silently split the tag. Making the stored shape comma-free is what makes that
+    field lossless, so the invariant belongs with the normalizer every writer shares.
     """
     block: dict[str, list[str]] = {}
     tidy: list[str] = []
     for tag in tags or []:
-        value = str(tag).strip().casefold()
-        if value and value not in tidy:
-            tidy.append(value)
+        for part in str(tag).split(","):
+            value = part.strip().casefold()
+            if value and value not in tidy:
+                tidy.append(value)
     if tidy:
         block["tags"] = tidy
     text = str(note or "").strip()

@@ -25,8 +25,8 @@ from typing import Any
 from mcp.types import TextContent
 
 from apps.agentic.agents.data.reports import (
-    add_report_series, create_report, remove_report_series, resolve_report,
-    set_report_metadata,
+    add_report_series, create_report, edit_report, remove_report_series,
+    resolve_report, set_report_metadata,
 )
 from apps.agentic.core.agents.series_metadata import user_metadata_of
 from apps.agentic.db.report_cache import ReportCache
@@ -191,6 +191,47 @@ def register(server, picker_uri: str | None = None,
         _log("set_report_metadata", args, started, "updated")
         return {"status": "ok", **_row(updated)}
 
+    def update_report(report_id_or_title: str, report_title: str | None = None,
+                      report_description: str | None = None,
+                      date_from: str | None = None, date_to: str | None = None,
+                      tags: list[str] | None = None,
+                      note: str | None = None) -> dict[str, Any]:
+        started = perf_counter()
+        # Every editable field, where create_report logs a shorter line: `_log` drops
+        # the None ones, so what prints is exactly what the caller asked to change --
+        # and for this tool that set IS the call. None means "leave it alone"; an
+        # empty value means "clear it", and the two have to be told apart in the log
+        # as well as in the store.
+        args = {"report": report_id_or_title, "report_title": report_title,
+                "report_description": report_description, "date_from": date_from,
+                "date_to": date_to, "tags": tags, "note": note}
+        try:
+            updated = edit_report(
+                report_id_or_title,
+                report_title=report_title,
+                report_description=report_description,
+                date_from=date_from,
+                date_to=date_to,
+                tags=tags,
+                note=note,
+                owner=current_user_id(),
+            )
+        except ValueError as exc:
+            # A blank title, a blank start date, a malformed date, an ambiguous title
+            # or an unknown report. All five are things the model can fix from the
+            # text, so they come back in the body rather than as a protocol error.
+            _log("update_report", args, started, "refused")
+            return {"status": "error", "detail": str(exc)}
+        changed, clipped = updated["changed"], updated["clipped"]
+        outcome = ", ".join(changed) or "nothing changed"
+        if clipped:
+            # Logged because it is the one consequence the caller did not ask for:
+            # the write succeeded and the next plot of this report draws less data.
+            outcome += " | now outside the range: " + ", ".join(clipped)
+        _log("update_report", args, started, outcome)
+        return {"status": "ok", "changed": changed, "clipped": clipped,
+                **_row(updated)}
+
     def delete_report(report_id: str) -> dict[str, Any]:
         started = perf_counter()
         # Owner-scoped, so this cannot reach another caller's report: an id that is
@@ -324,15 +365,50 @@ def register(server, picker_uri: str | None = None,
             "- note: replaces the stored note.\n"
             "Each is merged on its own, so setting tags keeps an existing note and a "
             "call naming neither changes nothing. This cannot clear a value, only "
-            "overwrite it.\n"
+            "overwrite it. update_report diverges there: it REPLACES these two "
+            "fields, so [] or an empty note clears them — that is the call for "
+            "removing a tag, and the only one that can.\n"
             "Use this when the user wants to label, tag, annotate or re-tag a report "
             "that already exists. To set them while making a report, pass tags and note "
             "to create_report instead."),
     )
 
+    server.add_tool(
+        update_report, name="update_report",
+        description=(
+            "Change the title, description, date range, tags or note on one of the "
+            "caller's saved reports, leaving its series alone, and return the report "
+            "as it now stands. Pass only the fields that change; an omitted field "
+            "keeps what is stored.\n"
+            "- report_id_or_title: the id, or a fragment of the title. A fragment "
+            "matching several reports returns the candidates and changes nothing.\n"
+            "- report_title: the new title. An empty one is refused — report_title is "
+            "required, and a nameless report cannot be found again.\n"
+            "- report_description: the new description.\n"
+            "- date_from / date_to: ISO dates, YYYY-MM-DD. An empty date_to means "
+            "the report tracks the latest data again; an empty date_from is refused, "
+            "a report has to start somewhere. NARROWING the range clips every series "
+            "when the report is plotted, so the chart loses its early or late years "
+            "and still looks entirely correct, and a series wholly outside the new "
+            "window carries no data at all. Any such series comes back under clipped "
+            "— say so, because the chart will not.\n"
+            "- tags: the full set the report should end up with, not just the new "
+            "ones. Lowercased and deduped on write.\n"
+            "- note: replaces the stored note.\n"
+            "An EMPTY value CLEARS the field: [] drops every tag, \"\" empties the "
+            "note, the description or date_to. That is the asymmetry with "
+            "set_report_metadata, which merges tags and note per key and can only "
+            "overwrite them — reaching for it to remove a tag leaves the tag there. "
+            "Use set_report_metadata for 'also tag it energy'; use this to rename, "
+            "re-date, re-describe, or REMOVE something.\n"
+            "The reply's changed lists the fields that actually moved, compared "
+            "against what was stored — so a call that set a field to the value it "
+            "already held comes back with changed empty."),
+    )
+
     names = ["create_report", "list_reports", "search_reports", "delete_report",
              "add_series_to_report", "remove_series_from_report",
-             "set_report_metadata"]
+             "set_report_metadata", "update_report"]
 
     # Only when a page is bound. Registered unconditionally it would advertise an App
     # the client cannot resolve, and that fails silently at render time: the rows land

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import uuid as _uuid
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Mapping, Sequence, TypedDict
 
 from apps.agentic.core.agents.series_metadata import (
@@ -295,7 +296,8 @@ def set_report_metadata(reference: str, tags: Sequence[str] | None = None,
     note, and a call that names neither changes nothing. So this cannot clear a value,
     only overwrite it -- which is the right default when the caller is a model acting on
     one sentence, since "tag it energy" should not also discard a note the user dictated
-    last week.
+    last week. `edit_report` is the writer that CAN clear, by replacing the block rather
+    than merging it -- it is driven by a form, where an emptied field is an instruction.
 
     Follows `_write_membership`: `_update_report_sync` is a whole-row replace with no
     concept of a partial update, so the row's own title, dates and series are read off
@@ -433,3 +435,163 @@ def remove_report_series(reference: str, series: Sequence[str]) -> ReportSeriesC
     return ReportSeriesChange(record=updated,
                               changed=[series_label(e) for e in doomed],
                               skipped=skipped, previous_range=previous)
+
+
+# --------------------------------------------------------------------- editing
+
+def _edited_date(value: str, field_name: str) -> str:
+    """One caller-supplied date as YYYY-MM-DD, or a ValueError naming the field.
+
+    The store parses with the same `date.fromisoformat`, but it does so from inside the
+    UPDATE -- after the title and the series list have already been handed over -- and
+    its message ("Invalid isoformat string") does not say which of the two dates was
+    wrong. A caller sending both at once needs to be told.
+    """
+    try:
+        return date.fromisoformat(str(value).strip()[:10]).isoformat()
+    except ValueError:
+        raise ValueError(f"{field_name} must be a date as YYYY-MM-DD, "
+                         f"not {value!r}.") from None
+
+
+def _clipped_series(entries: Sequence[Mapping[str, Any]], range_from: str,
+                    range_to: str | None) -> list[str]:
+    """Member series with no observation left inside the report's range.
+
+    The range is a hard clipping bound at plot time, not decoration: `render_report_plot`
+    hands it to every series it loads. So narrowing a report drops data from a chart that
+    still looks entirely correct, and a series that falls wholly outside contributes
+    nothing at all -- and if that is ALL of them the plot raises, one turn after the edit
+    was reported as saved. Reported rather than refused: clipping a series is a legitimate
+    edit, and the caller is the one that knows whether it was meant.
+    """
+    clipped: list[str] = []
+    for entry in entries:
+        start = str(entry.get("observation_start") or "")[:10]
+        end = str(entry.get("observation_end") or "")[:10]
+        # An entry missing its bounds is left out rather than guessed at: the snapshot
+        # records them as '' when the cache row had none, which is not evidence.
+        if range_from and end and end < range_from:
+            clipped.append(series_label(entry))
+        elif range_to and start and start > range_to:
+            clipped.append(series_label(entry))
+    return clipped
+
+
+def edit_report(reference: str, *,
+                report_title: str | None = None,
+                report_description: str | None = None,
+                date_from: str | None = None,
+                date_to: str | None = None,
+                tags: Sequence[str] | None = None,
+                note: str | None = None,
+                owner: str | None = None) -> dict:
+    """Edit a report's own fields, leaving its series alone.
+
+    `None` leaves a field alone; `""` and `[]` CLEAR it. That is the distinction a Save
+    button needs and `set_report_metadata` cannot make -- it merges, so it can overwrite
+    a value but never empty one. Two fields cannot be cleared at all, because their
+    columns are NOT NULL and the row would be unusable: an empty `report_title` leaves a
+    report nothing can name, and an empty `date_from` reaches the store as NULL and comes
+    back as an IntegrityError, which is not a ValueError and so escapes every door's
+    `except ValueError` as a protocol error. Both are refused here instead. Clearing
+    `date_to` is meaningful: NULL means "track the latest data".
+
+    Follows `set_report_metadata`: `_update_report_sync` is a whole-row replace with no
+    concept of a partial update, so every UNEDITED column is read off the resolved record
+    and handed back, and the catalogue is rebuilt from the STORED series. A caller that
+    assembled `metadata` itself would keep the tags and silently drop the derived
+    catalogue, taking the report out of every `source=`-filtered listing -- which is why
+    no caller is allowed to.
+
+    Returns the updated row plus `changed` and `clipped`.
+    """
+    # Checked before the reference is resolved: both are refusals about the arguments,
+    # they cost no query, and the message is the same either way.
+    if report_title is not None and not str(report_title).strip():
+        raise ValueError(
+            "A report must keep a title: report_title is NOT NULL, and a report with an "
+            "empty one cannot be found by name again. Pass a title, or leave it out to "
+            "keep the current one.")
+    if date_from is not None and not str(date_from).strip():
+        raise ValueError(
+            "A report must keep a start date: time_range_from is NOT NULL. Pass "
+            "date_from as YYYY-MM-DD, or leave it out to keep the current one. To widen "
+            "the report instead, pass the earliest date you want plotted.")
+
+    record = resolve_report_or_raise(reference, owner=owner, action="edit")
+    entries: list[TimeSeriesInfoEntry] = list(record.get("time_series_info") or [])
+
+    stored_title = record.get("report_title") or ""
+    stored_description = record.get("report_description") or ""
+    stored_from = str(record.get("time_range_from") or "")
+    stored_to = str(record["time_range_to"]) if record.get("time_range_to") else None
+    stored_user = user_metadata_of(record.get("metadata"))
+
+    new_title = stored_title if report_title is None else str(report_title).strip()
+    # `report_description` is NOT NULL with a '' default, so clearing it is '' rather
+    # than NULL -- there is no third state for the page to render.
+    new_description = (stored_description if report_description is None
+                       else str(report_description).strip())
+    new_from = (stored_from if date_from is None
+                else _edited_date(date_from, "date_from"))
+    if date_to is None:
+        new_to = stored_to
+    elif not str(date_to).strip():
+        new_to = None
+    else:
+        new_to = _edited_date(date_to, "date_to")
+
+    # The authored block is REPLACED when either half is being written, because that is
+    # the only way an emptied tag field clears -- see `replace_user_metadata` in the
+    # store. Replacing means the store's carry-forward is off for this write, so the half
+    # that was NOT supplied is carried forward here, explicitly, from the stored block.
+    writing_user = tags is not None or note is not None
+    if writing_user:
+        new_tags = (list(tags) if tags is not None
+                    else list(stored_user.get("tags") or []))
+        new_note = (str(note) if note is not None
+                    else " ".join(stored_user.get("note") or []))
+        user_block = user_metadata_block(new_tags, new_note)
+    else:
+        user_block = stored_user
+
+    updated = ReportCache._update_report_sync(
+        report_id=str(record["report_id"]),
+        report_title=new_title,
+        report_description=new_description,
+        time_series_info=entries,
+        time_range_from=new_from,
+        time_range_to=new_to,
+        metadata=report_metadata_from_series(entries, user=user_block),
+        owner=owner,
+        replace_user_metadata=writing_user,
+    )
+    if updated is None:
+        raise ValueError(f"Report {record['report_id']} could not be updated; it may "
+                         f"have just been deleted.")
+
+    # Against the STORED row, never against the arguments: a Save sends what its form
+    # holds, so a field retyped to the value it already had has not changed. The authored
+    # values are read back off the row that landed because they are normalized on write
+    # -- "Energy" sent against a stored "energy" is not an edit. Tags compare as an
+    # ORDERED list: the store keeps the order, so a reorder is a visible change.
+    changed: list[str] = []
+    if new_title != stored_title:
+        changed.append("report_title")
+    if new_description != stored_description:
+        changed.append("report_description")
+    if new_from != stored_from:
+        changed.append("date_from")
+    if (new_to or "") != (stored_to or ""):
+        changed.append("date_to")
+    new_user = user_metadata_of(updated.get("metadata"))
+    if list(new_user.get("tags") or []) != list(stored_user.get("tags") or []):
+        changed.append("tags")
+    if " ".join(new_user.get("note") or []) != " ".join(stored_user.get("note") or []):
+        changed.append("note")
+
+    clipped = _clipped_series(entries, new_from, new_to)
+    logger.debug(f"edit_report: {record['report_id']} changed={changed} "
+                 f"clipped={clipped}")
+    return {**updated, "changed": changed, "clipped": clipped}

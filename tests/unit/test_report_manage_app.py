@@ -14,9 +14,13 @@ The second is the payload contract. The page draws a column per field name; a fi
 renamed in `_row` would blank that column with no error anywhere, so the page is checked
 to mention every field it reads.
 
-The page's behaviour is not covered: there is no harness for an App page, and the
-`ui/message` hand-off can only be verified by clicking it in a client.
+What the page DOES with the payload is covered next door, in
+`test_report_manage_behaviour.py`, which runs its script against the stub DOM. What
+stays uncovered anywhere is the `ui/message` hand-off itself: only a real client can
+say whether the host turns that message into a turn.
 """
+import re
+
 import pytest
 
 import mcp_server.server as S
@@ -183,9 +187,37 @@ def test_the_page_mentions_every_field_it_reads(field):
 def test_the_page_hands_off_through_ui_message_not_a_proxied_call():
     """A page cannot mount another page: mounting is decided from _meta.goose.mcpApp,
     which goosed synthesizes, and a proxied tools/call runs no mount logic at all. So
-    the chart has to come from the ordinary path, driven by ui/message."""
+    the chart has to come from the ordinary path, driven by ui/message.
+
+    This asserted `"tools/call" not in HTML` until the edit form landed, and the form
+    makes that false: Save is a proxied write. What the absence was guarding is still
+    guarded here -- that the page does not grow a second write path, and that the plot
+    is not one of them. A proxied `plot_report` would come back as base64 PNG bytes for
+    this page to draw itself, which is the second renderer this repo has already paid
+    for once.
+    """
+    html = S.REPORT_MANAGE_HTML
     assert "ui/message" in S.REPORT_MANAGE_HTML
-    assert "tools/call" not in S.REPORT_MANAGE_HTML
+    # Every tool the page sends through the proxy. One, and it is the write.
+    assert re.findall(r"callTool\('([^']+)'", html) == ["update_report"]
+    # One `rpc('tools/call')` site, inside callTool. A write added anywhere else would
+    # also skip callTool's refusal reading -- yada's tools refuse in the body with
+    # status:"error", so a bare rpc call reads a refusal as a success.
+    assert len(re.findall(r"rpc\('tools/call'", html)) == 1
+    # The plot never travels that way, under any name.
+    assert not re.findall(r"callTool\('plot", html)
+
+
+def test_the_pages_save_arguments_are_the_tools_arguments(tools):
+    """The page assembles the write itself, so a renamed argument is invisible on both
+    sides: `update_report` would ignore the key and answer `changed: []`, and the page
+    would report whatever came back. Nothing else compares the two."""
+    args = set(re.findall(r"arg:'(\w+)'", S.REPORT_MANAGE_HTML))
+    assert len(args) == 6, f"the form's six fields are {sorted(args)}"
+    properties = set(tools["update_report"].input_schema["properties"])
+    assert args <= properties, f"the page sends what the tool has no name for: " \
+                               f"{sorted(args - properties)}"
+    assert "report_id_or_title" in properties
 
 
 def test_the_page_leaves_fullscreen_before_handing_off():
