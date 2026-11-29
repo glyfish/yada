@@ -138,6 +138,44 @@ def test_the_opener_steers_the_model_off_plotting_it_itself(tools):
     assert "STOP" in d
 
 
+def test_the_opener_no_longer_denies_the_page_can_write(tools):
+    """It said outright that the page had no rename, re-tag or delete control and that
+    `set_report_metadata` and `delete_report` still did them. Both halves are now false,
+    and a description that denies a control the page HAS is worse than a vague one: the
+    model reads it as a reason to do the write itself, over a row nobody selected."""
+    d = tools["open_manage_report_view"].description or ""
+    assert "Delete" in d, "the page's third verb is not advertised at all"
+    for denial in ("no rename", "no delete", "do not offer"):
+        assert denial not in d, f"the description still says the page has {denial!r}"
+
+
+def test_the_stop_clause_names_every_tool_the_page_now_does_itself(tools):
+    """Three of these the page performs; the fourth is the metadata write the form's
+    tags and note field IS. A model that calls any of them after opening the view either
+    duplicates what the user just did or undoes it, and the proxied call left no trace
+    in the transcript for it to notice."""
+    d = tools["open_manage_report_view"].description or ""
+    assert "STOP" in d
+    stop = d[d.index("STOP"):]
+    for name in ("plot_report", "update_report", "set_report_metadata",
+                 "delete_report"):
+        assert name in stop, f"{name} is not in the STOP clause"
+
+
+def test_the_opener_description_stays_inside_the_budget(tools):
+    """Every word here is read on every tools/list, on every turn. The cap is what keeps
+    a third verb from being paid for by the clauses that route the first two."""
+    d = tools["open_manage_report_view"].description or ""
+    assert len(d) <= 2100, f"the description is {len(d)} chars"
+
+
+def test_delete_report_still_asks_a_model_to_confirm_before_calling_it(tools):
+    """Unchanged on purpose. The page's own confirmation is DOM the model never sees, so
+    a model reaching `delete_report` directly is the case this sentence is for."""
+    d = tools["delete_report"].description or ""
+    assert "Confirm with the user before calling this" in d
+
+
 def test_the_opener_and_list_reports_cannot_drift():
     """Same rows, one body. The only difference is the binding on the definition."""
     import asyncio
@@ -190,22 +228,58 @@ def test_the_page_hands_off_through_ui_message_not_a_proxied_call():
     the chart has to come from the ordinary path, driven by ui/message.
 
     This asserted `"tools/call" not in HTML` until the edit form landed, and the form
-    makes that false: Save is a proxied write. What the absence was guarding is still
-    guarded here -- that the page does not grow a second write path, and that the plot
-    is not one of them. A proxied `plot_report` would come back as base64 PNG bytes for
-    this page to draw itself, which is the second renderer this repo has already paid
-    for once.
+    makes that false: Save is a proxied write, and Delete is now the second. What the
+    absence was guarding is still guarded here -- that the page does not grow a write
+    path outside `callTool`, and that the plot is not one of them. A proxied
+    `plot_report` would come back as base64 PNG bytes for this page to draw itself,
+    which is the second renderer this repo has already paid for once.
     """
     html = S.REPORT_MANAGE_HTML
     assert "ui/message" in S.REPORT_MANAGE_HTML
-    # Every tool the page sends through the proxy. One, and it is the write.
-    assert re.findall(r"callTool\('([^']+)'", html) == ["update_report"]
+    # Every tool the page sends through the proxy, in the order the page defines them.
+    # Two, and both are writes the page has to see the outcome of: `ui/message` answers
+    # `{}` the moment it submits the turn without awaiting it, so a destructive action
+    # routed that way could not report whether it landed.
+    assert re.findall(r"callTool\('([^']+)'", html) == ["update_report", "delete_report"]
     # One `rpc('tools/call')` site, inside callTool. A write added anywhere else would
     # also skip callTool's refusal reading -- yada's tools refuse in the body with
     # status:"error", so a bare rpc call reads a refusal as a success.
     assert len(re.findall(r"rpc\('tools/call'", html)) == 1
     # The plot never travels that way, under any name.
     assert not re.findall(r"callTool\('plot", html)
+
+
+def test_the_page_recognises_delete_reports_own_words_for_a_report_it_cannot_find():
+    """The page's one branch that removes a row over a REFUSAL: a `status:"error"`
+    saying there is nothing to delete means the row describes a report the store does
+    not have, so it comes out anyway -- left in place it is a row the user can select
+    and confirm for ever. That branch is a regex over the tool's sentence, and the two
+    live in different files, so the sentence is taken from the TOOL here rather than
+    retyped. Reworded without this, the page would silently fall through to the generic
+    branch and keep the dead row.
+
+    Deliberately not matched on 'not found': that is also what a host with no
+    `tools/call` handler says, and that reading would take a row out of the table over a
+    call that never reached the server.
+    """
+    import asyncio
+    from apps.core import identity
+    pattern = re.search(r"var GONE = /(.+?)/i;", S.REPORT_MANAGE_HTML)
+    assert pattern, "the page no longer carries a GONE pattern"
+    gone = re.compile(pattern.group(1), re.I | re.S)
+    with identity.scoped(identity.Caller(user_id="00000000-0000-0000-0000-000000000000",
+                                         name="nobody")):
+        # An id that is not there, which is the same answer the store gives for an id
+        # that belongs to another caller -- delete_report is owner-scoped.
+        r = asyncio.run(S.server.call_tool(
+            "delete_report", {"report_id": "ffffffff-ffff-4fff-8fff-ffffffffffff"}))
+    sc = r.structured_content or {}
+    assert sc.get("status") == "error", sc
+    assert gone.search(sc["detail"]), (
+        f"the page would not recognise delete_report's own refusal: {sc['detail']!r}")
+    # The other side of the same branch: a host refusing the method must NOT read as a
+    # report that was already gone, because that case removes a row.
+    assert not gone.search("Method not found: tools/call")
 
 
 def test_the_pages_save_arguments_are_the_tools_arguments(tools):

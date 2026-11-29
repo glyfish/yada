@@ -143,7 +143,46 @@ var document = {
   removeEventListener: function(t, fn){ document.body.removeEventListener(t, fn); }
 };
 document.documentElement.setAttribute = function(k, v){ __log.push('attr:' + k + '=' + v); };
-document.body.__height = 300;
+// The body's measured height follows its RENDERED CONTENT, because the page reports
+// `document.body.getBoundingClientRect().height` and a test must be able to see that
+// number FALL. Pinned at a constant, every size-changed notification carried the same
+// value and the one bug this page has shipped twice -- a frame that grows and never
+// shrinks, leaving a screenful of blank space -- could not be tested at all.
+//
+// It is a PROXY, not layout: a nominal height per visible element, where visible means
+// no `hide` class and no `display:none` on the element or any ancestor. It has no
+// notion of wrapping, of CSS, or of a real box. So it supports "did the reported height
+// fall when rows went away", and nothing finer than that.
+var __NOMINAL_PX = 20;
+function __selfHidden(e){
+  return !!(e && ((e.classList && e.classList.contains('hide'))
+                  || (e.style && e.style.display === 'none')));
+}
+function __subtree(e){
+  if (__selfHidden(e)) return 0;
+  var n = 1;
+  for (var i = 0; i < e.children.length; i++) n += __subtree(e.children[i]);
+  return n;
+}
+function __visibleUnits(){
+  // Every id the markup declares, plus whatever has been appended to it at runtime.
+  // An element counts only if neither it nor any ENCLOSING id'd element is hidden;
+  // `__parents` comes from the markup's tag stack, because the stub parents nothing
+  // itself. That is what lets hiding #form shorten the page by the six fields in it.
+  var n = 0;
+  Object.keys(__byId).forEach(function(id){
+    var e = __byId[id];
+    if (__selfHidden(e)) return;
+    var ps = e.__parents || [];
+    for (var i = 0; i < ps.length; i++){ if (__selfHidden(__get(ps[i]))) return; }
+    n += __subtree(e);
+  });
+  return n;
+}
+Object.defineProperty(document.body, '__height', {
+  get: function(){ return __visibleUnits() * __NOMINAL_PX; },
+  configurable: true
+});
 
 var __winListeners = {};
 var window = {
@@ -240,6 +279,37 @@ TAG_WITH_ID = re.compile(r"<(\w+)\b([^>]*\bid=\"([\w-]+)\"[^>]*)>", re.S)
 ATTR = re.compile(r'(\w[\w-]*)\s*=\s*"([^"]*)"')
 
 
+#: Elements that never contain anything, so they must not push onto the tag stack.
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr"}
+ANY_TAG = re.compile(r"<(/?)(\w+)([^>]*)>", re.S)
+ID_ATTR = re.compile(r'\bid="([\w-]+)"')
+
+
+def _ancestry(html: str) -> dict[str, list[str]]:
+    """For each id in the markup, the ids enclosing it, outermost first.
+
+    The stub creates elements on demand and never parents them, so `document.body` has
+    no children and nothing can tell that `#title` sits inside `#form`. That matters for
+    one thing, and it is the thing worth testing: when `#form` is hidden the page is
+    SHORTER, and a height proxy blind to the nesting reports no change. A tag stack over
+    the markup recovers it for the ids, which is all the stub ever addresses.
+    """
+    out: dict[str, list[str]] = {}
+    stack: list[str | None] = []
+    for closing, tag, attrs in ANY_TAG.findall(html):
+        ident = ID_ATTR.search(attrs)
+        if closing:
+            if stack:
+                stack.pop()
+            continue
+        if ident:
+            out[ident.group(1)] = [i for i in stack if i]
+        if tag.lower() not in VOID and not attrs.rstrip().endswith("/"):
+            stack.append(ident.group(1) if ident else None)
+    return out
+
+
 def seeds_from_markup(html: str) -> dict[str, dict]:
     """Every id the page's own HTML declares, with the initial state it declares.
 
@@ -258,6 +328,9 @@ def seeds_from_markup(html: str) -> dict[str, dict]:
             "disabled": re.search(r"\bdisabled\b(?!\s*=)", attrs) is not None,
             "checked": re.search(r"\bchecked\b(?!\s*=)", attrs) is not None,
         }
+    for ident, parents in _ancestry(html).items():
+        if ident in out:
+            out[ident]["parents"] = parents
     return out
 
 
@@ -273,6 +346,7 @@ def _driver(page_script: str, seeds: dict[str, dict], steps: str) -> str:
             f" e.checked = {str(spec['checked']).lower()};"
             + (f" e.classList.add.apply(null, {json.dumps(spec['cls'].split())});"
                if spec["cls"].strip() else "")
+            + f" e.__parents = {json.dumps(spec.get('parents') or [])};"
             + " }());")
     seeds_js = "\n".join(lines)
     return (
@@ -286,7 +360,13 @@ def _driver(page_script: str, seeds: dict[str, dict], steps: str) -> str:
         + "try {\n" + steps + "\n} catch (e) { __result.stepError = String(e && e.stack || e); }\n"
         + "__result.pageError = __pageError;\n"
         + "__result.errors = __errors;\n"
-        + "__result.posted = __posted.map(function(m){ return m && m.method || '(reply)'; });\n"
+        # Only if the steps did not claim the name. These are set AFTER the steps run, so
+        # they used to silently overwrite a caller's own `__result.posted` -- a test that
+        # collected the posted tool-call arguments read back a list of method names and
+        # still passed its assertions by accident.
+        + "if (__result.posted === undefined) __result.posted = "
+          "__posted.map(function(m){ return m && m.method || '(reply)'; });\n"
+        + "__result.postedMethods = __posted.map(function(m){ return m && m.method || '(reply)'; });\n"
         + "__result.unseeded = Object.keys(__byId).filter(function(k){ return !__byId[k].__seeded; });\n"
     )
 

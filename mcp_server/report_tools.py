@@ -419,9 +419,12 @@ def register(server, picker_uri: str | None = None,
             meta=picker_meta,
             description=(
                 "Open the manage-report VIEW: the caller's saved reports as a table they "
-                "pick a row from and act on. Today that action is plotting: they click "
-                "Plot and the page sends this conversation a new user turn naming that "
-                "report_id — it writes nothing itself.\n"
+                "pick a row from and act on. Three actions, all in the page: Plot "
+                "sends this conversation a user turn naming that report_id; Save "
+                "rewrites its title, description, dates, tags and note; Delete removes "
+                "it behind a confirm step. Only Plot comes back through you — the "
+                "page's own writes never reach this transcript, so what changed is "
+                "whatever it says on screen.\n"
                 "Call this — not list_reports — on either shape: the request names a "
                 "VIEW, table, picker or manager over reports that ALREADY EXIST ('open "
                 "the report manager'); or it asks for a saved report to be acted on and "
@@ -434,18 +437,20 @@ def register(server, picker_uri: str | None = None,
                 "ambiguous rather than guessed; the view only makes them re-pick it. A "
                 "question asked in words ('what reports do I have?') is list_reports or "
                 "search_reports — metadata only, answered in the reply; a view answers "
-                "nothing until a click. BUILDING a new report is open_create_report_view; "
-                "this view lists only what exists and never searches FRED.\n"
+                "nothing until a click. BUILDING a new report is "
+                "open_create_report_view; this one never searches FRED.\n"
                 "- No arguments: it returns every report the caller has, owner-scoped "
                 "from the bearer token, and the page filters them IN THE BROWSER by "
-                "title, description or member series id — no tool filters reports by "
-                "content, and search_reports matches titles and ids only.\n"
-                "STOP and say the view is open. Do NOT call plot_report yourself: nobody "
-                "has chosen, so you chart a row they never selected and their pick then "
-                "draws a second; that pick arrives as its own user turn carrying the "
-                "report_id, so plot it then. The page has no rename, re-tag or delete "
-                "control: do not offer those — set_report_metadata and delete_report "
-                "still do them."),
+                "title, description, tag, note or series id — no tool filters reports "
+                "by content.\n"
+                "STOP and say the view is open. Do NOT call plot_report, update_report "
+                "or delete_report after opening it: nobody has chosen yet, so you act on "
+                "a row they never selected, and the page does those three itself — a "
+                "second call duplicates or undoes what the user just did. Nor "
+                "set_report_metadata: the page writes tags and note through "
+                "update_report, which REPLACES them, so a merge puts back what they just "
+                "removed. Their pick arrives as its own user turn carrying the "
+                "report_id, so plot it then."),
         )
         names.append("open_manage_report_view")
 
