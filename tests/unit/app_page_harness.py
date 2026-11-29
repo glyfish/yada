@@ -118,6 +118,15 @@ function __el(tag, id){
                                                 top: 0, left: 0}; };
   e.scrollHeight = 0;
   e.__fire = function(type, ev){
+    // A disabled control receives no input events in a browser, so firing one here
+    // would let a test drive a button no user could press -- a green test over a dead
+    // control, which is the false pass this harness exists to prevent. Input events
+    // only: a disabled element still takes programmatic events like `change` fired by
+    // the page's own code, and notifications are not routed through here at all.
+    if (e.disabled && (type === 'click' || type === 'mousedown' || type === 'mouseup'
+                       || type === 'keydown' || type === 'keyup' || type === 'input')){
+      return 0;
+    }
     (e.__listeners[type] || []).forEach(function(fn){
       try { fn(ev || {target: e, type: type}); }
       catch (err){ __errors.push(e.id + '/' + type + ': ' + (err && err.message || err)); }
