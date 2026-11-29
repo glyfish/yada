@@ -112,3 +112,40 @@ def test_the_check_really_catches_a_broken_page():
     # The exact shape of the real defect: a stray quote that opens a string and runs off
     # the end of the file.
     assert _syntax_error("var a = 'x' + ('y')'\nvar b = 2;") is not None
+
+
+#: `display` set by an id rule on an element that also ships `class="hide"`.
+_HIDE_SHIPPED = re.compile(r'id="([\w-]+)"[^>]*class="(?:[^"]*\s)?hide|'
+                           r'class="(?:[^"]*\s)?hide[^"]*"[^>]*id="([\w-]+)"')
+
+
+def test_the_hide_class_actually_hides():
+    """An id selector (1-0-0) beats a class (0-1-0) regardless of source order.
+
+    Every page that hides something hides it by adding `hide`, and every element they
+    put it on is ALSO styled by an `#id{...}` rule that sets `display` -- so the class
+    did nothing and the elements were permanently visible. It shipped: the manage view's
+    delete confirmation stayed on screen after the delete succeeded, still offering to
+    delete again, and the only thing that changed was whether its text was blank. The
+    create view's candidate list and changelog block had it too.
+
+    Not catchable by the behavioural harness, which tracks class lists and has no CSS
+    engine -- `classList.contains('hide')` was true the whole time. So it is checked
+    here, against the stylesheet, where the conflict actually lives.
+    """
+    for uri, html, *_ in S._APP_PAGES:
+        rule = re.search(r"\.hide\{([^}]*)\}", html)
+        shipped = {a or b for a, b in _HIDE_SHIPPED.findall(html)}
+        if not shipped:
+            continue
+        assert rule, f"{uri} hides elements by class but defines no .hide rule"
+        overridden = [
+            i for i in sorted(shipped)
+            if (m := re.search(r"#" + re.escape(i) + r"\{([^}]*)\}", html))
+            and "display" in m.group(1)
+        ]
+        if overridden:
+            assert "!important" in rule.group(1), (
+                f"{uri}: .hide is '{rule.group(1)}' but these ids set display in their "
+                f"own rule and therefore win: {overridden}. Adding 'hide' to them does "
+                f"nothing.")

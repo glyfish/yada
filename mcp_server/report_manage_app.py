@@ -211,7 +211,14 @@ HTML = r"""<!doctype html>
  .status.good{color:var(--good)}
  .meta{color:var(--muted);font-size:11px;border-top:1px solid var(--line);padding-top:6px}
  .empty{color:var(--muted);text-align:center;padding:14px}
- .hide{display:none}
+ /* !important because every element this is put on is ALSO styled by an id rule,
+    and an id selector (1-0-0) beats a class (0-1-0) whatever the source order --
+    so `classList.add('hide')` silently did nothing and #confirm, #log, #choices
+    and #done were permanently visible. It shipped: the delete confirmation stayed
+    on screen after the delete succeeded, still offering to delete again, and the
+    only thing that actually changed was whether its text was blank. The page
+    harness tracks class lists and has no CSS engine, so every test passed. */
+ .hide{display:none !important}
  @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){--fg:#e8e8e8;--muted:#9a9a9a;
     --line:rgba(255,255,255,.12);--rule:rgba(255,255,255,.26);
