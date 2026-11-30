@@ -92,6 +92,7 @@ from apps.core.environment import current_environment, verify_database  # noqa: 
 from mcp_server.document_tools import register as register_document_tools  # noqa: E402
 from apps.core.identity import current_user_id  # noqa: E402
 from mcp_server.fred_tools import register as register_fred_tools  # noqa: E402
+from mcp_server.etf_tools import register as register_etf_tools  # noqa: E402
 from mcp_server.series_tools import register as register_series_tools  # noqa: E402
 from mcp_server.report_tools import register as register_report_tools  # noqa: E402
 from mcp_server.request_log import install as install_request_log  # noqa: E402
@@ -335,9 +336,10 @@ _plot_agent = None
         "than fetched produce a chart that looks correct and is not. Measured: asked "
         "for US GDP this way, the values came out 2.4% wrong on average and 6.8% at "
         "worst, on a chart indistinguishable from a right one.\n"
-        "Use plot_series for anything in FRED (it fetches and draws from stored data), "
-        "or plot_report for a saved report. Reach for this only when the numbers come "
-        "from the user, or from a source with no fetch tool of its own."
+        "Use plot_series for anything in FRED and for any traded ticker — ETFs, mutual "
+        "funds, stocks — since it fetches and draws from stored data; or plot_report "
+        "for a saved report. Reach for this only when the numbers come from the user, "
+        "or from a source with no fetch tool of its own."
     ),
 )
 async def plot(request: str) -> list[TextContent | ImageContent]:
@@ -434,6 +436,7 @@ _initialize()
 register_document_tools(server)
 register_fred_tools(server, SERIES_PICKER_URI, _bind(SERIES_PICKER_URI))
 register_series_tools(server, PLOT_URI, _bind(PLOT_URI))
+register_etf_tools(server)
 register_report_tools(server, REPORT_MANAGE_URI, _bind(REPORT_MANAGE_URI))
 install_request_log(server)
 

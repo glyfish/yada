@@ -58,30 +58,119 @@ logger = get_logger("YADA")
 #: Guards the one-time registry connect. Several tool calls can arrive concurrently and
 #: `initialize` is not idempotent-safe against itself.
 _registry_lock = asyncio.Lock()
-_registry_ready = False
+
+#: Per-source id vocabulary, for the one place a caller learns what shape an id has.
+#: A wrong id is the commonest failure on this surface and the two sources disagree
+#: about what an id even looks like: `search_fred` reports FRED's short codes, while an
+#: ETF id is the exchange listing symbol. The ETF text names the shape rather than a
+#: search tool because this server does not publish one for ETFs yet -- pointing at a
+#: tool that does not exist is worse than not pointing.
+_ID_HINT = {
+    "fred": ("If that is not an exact FRED series id, find it with search_fred — the id "
+             "is the short code like 'GDP' or 'UNRATE', not the series title."),
+    "etf": ("If that is not an exact exchange ticker, check the symbol — it is the short "
+            "listing symbol like 'SPY' or 'QQQ', not the fund's name."),
+}
 
 
-async def _ensure_registry() -> bool:
-    """Connect to meida's MCP server once, lazily. True when tools are available.
+async def _ensure_registry(source: str) -> bool:
+    """Connect to meida's MCP server once, lazily; report whether THIS source is usable.
+
+    Per source rather than one global flag. meida publishes the FRED and ETF tools
+    independently, and a single flag keyed on `fred_series_observations` was wrong in
+    both directions: a meida without FRED would have disabled ETF fetch too, and a
+    meida without ETF reported ready, so a ticker failed somewhere inside the fetch
+    instead of at the gate with a message naming the cause.
 
     Lazy because this cannot happen at import: `MCPServer` is constructed at module
     scope in server.py and `_initialize()` there is sync, while this is async. Doing it
     on first use also means merely listing tools never dials out.
     """
-    global _registry_ready
-    if _registry_ready:
+    spec = SERIES_SOURCE_SPECS.get(source)
+    if spec is None:
+        logger.warning(f"series_tools: no fetch spec for source {source!r}")
+        return False
+    obs_tool = spec[0]
+    # Keyed on THIS TOOL's presence, never on whether a connect has happened. A connect
+    # that succeeds without publishing the tool still marks the registry initialised --
+    # `initialize` only *warns* about a missing `required` name -- so gating on that
+    # flag latches the "unavailable" verdict: meida could be fixed and restarted and
+    # this server would go on refusing the source until restarted itself. Keyed on the
+    # tool, a later connect picks it up. That is the self-healing the module-global flag
+    # this replaced already had; the per-source change must not cost it.
+    #
+    # Present already: no lock and no dial-out, and every fetch passes through here.
+    if MCPToolRegistry.has(obs_tool):
         return True
     async with _registry_lock:
-        if _registry_ready:
+        if MCPToolRegistry.has(obs_tool):
             return True
         await MCPToolRegistry.initialize(
             servers={"fred": {"transport": "sse", "url": MCP_URL}},
             required=["fred_series_observations"],
         )
-        _registry_ready = MCPToolRegistry.get("fred_series_observations") is not None
-        if not _registry_ready:
-            logger.warning(f"series_tools: no fetch tools from {MCP_URL}")
-    return _registry_ready
+    ready = MCPToolRegistry.has(obs_tool)
+    if not ready:
+        logger.warning(f"series_tools: '{obs_tool}' unavailable from {MCP_URL}")
+    return ready
+
+
+async def _fetch(source: str, raw_id: str, *, id_label: str) -> dict[str, Any]:
+    """One body behind every `fetch_<source>_series` tool.
+
+    Already source-generic apart from three things, which are now arguments: the source
+    key, the argument name to quote in a validation error, and the id-shape hint. The
+    rest -- the readiness gate, the cache call, the projection and the "observations are
+    not in this reply" contract -- is identical per source, and duplicating it is how
+    two tools drift into disagreeing about what a failure looks like.
+    """
+    tool = f"fetch_{source}_series"
+    started = perf_counter()
+    native_id = (raw_id or "").strip()
+    if not native_id:
+        return {"status": "error", "detail": f"{id_label} is required."}
+
+    if not await _ensure_registry(source):
+        _log(tool, {id_label: native_id}, started, "no registry")
+        return {"status": "unavailable",
+                "detail": f"Cannot reach the data server at {MCP_URL}, or it does not "
+                          f"publish the {source} fetch tool. The series was not "
+                          f"fetched; nothing was cached."}
+    try:
+        entry = await fetch_series_into_cache(source, native_id)
+    except Exception as exc:
+        # An id the provider does not know does NOT come back as an empty result: the
+        # error body fails to parse as JSON and surfaces here as
+        # "Expecting value: line 1 column 1", which tells whoever typed the id nothing
+        # at all. Lead with the likely cause and the id shape, keep the underlying
+        # reason after it so a genuine transport fault is still diagnosable, and keep
+        # the original in the log either way.
+        logger.warning(f"{tool}({native_id!r}) failed: {exc}")
+        _log(tool, {id_label: native_id}, started, "error")
+        return {"status": "error",
+                "detail": f"Could not fetch '{native_id}'. {_ID_HINT[source]} "
+                          f"The underlying failure was: {exc}"}
+    if entry is None:
+        _log(tool, {id_label: native_id}, started, "no entry")
+        return {"status": "error",
+                "detail": f"No series was returned for '{native_id}'. "
+                          f"{_ID_HINT[source]}"}
+
+    _log(tool, {id_label: native_id}, started, "ok")
+    return {
+        "status": "ok",
+        "cache_id": str(entry["cache_id"]),
+        "source": str(entry.get("source") or source),
+        "native_id": str(entry.get("native_id") or native_id),
+        "title": str(entry.get("title") or ""),
+        "frequency": str(entry.get("frequency") or ""),
+        "units": str((entry.get("metadata") or {}).get("units") or ""),
+        "observation_start": str(entry.get("observation_start") or ""),
+        "observation_end": str(entry.get("observation_end") or ""),
+        "observation_count": int((entry.get("metadata") or {}).get("observation_count") or 0),
+        "detail": "Pass cache_id to plot_series. The observations are in the cache, "
+                  "not in this reply, and should not be reproduced from memory.",
+    }
 
 
 def _log(tool: str, arguments: dict, started: float, outcome: str) -> None:
@@ -97,45 +186,13 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
     """
 
     async def fetch_fred_series(series_id: str) -> dict[str, Any]:
-        started = perf_counter()
-        native_id = (series_id or "").strip()
-        if not native_id:
-            return {"status": "error", "detail": "series_id is required."}
+        return await _fetch("fred", series_id, id_label="series_id")
 
-        if not await _ensure_registry():
-            _log("fetch_fred_series", {"series_id": native_id}, started, "no registry")
-            return {"status": "unavailable",
-                    "detail": f"Cannot reach the data server at {MCP_URL}. The series "
-                              f"was not fetched; nothing was cached."}
-        try:
-            entry = await fetch_series_into_cache("fred", native_id)
-        except Exception as exc:
-            logger.warning(f"fetch_fred_series({native_id!r}) failed: {exc}")
-            _log("fetch_fred_series", {"series_id": native_id}, started, "error")
-            return {"status": "error", "detail": f"Fetch failed: {exc}"}
-        if entry is None:
-            _log("fetch_fred_series", {"series_id": native_id}, started, "no entry")
-            return {"status": "error",
-                    "detail": f"No series was returned for '{native_id}'. Check the id "
-                              f"with search_fred."}
-
-        _log("fetch_fred_series", {"series_id": native_id}, started, "ok")
-        return {
-            "status": "ok",
-            "cache_id": str(entry["cache_id"]),
-            "source": str(entry.get("source") or "fred"),
-            "native_id": str(entry.get("native_id") or native_id),
-            "title": str(entry.get("title") or ""),
-            "frequency": str(entry.get("frequency") or ""),
-            "units": str((entry.get("metadata") or {}).get("units") or ""),
-            "observation_start": str(entry.get("observation_start") or ""),
-            "observation_end": str(entry.get("observation_end") or ""),
-            "observation_count": int((entry.get("metadata") or {}).get("observation_count") or 0),
-            "detail": "Pass cache_id to plot_series. The observations are in the cache, "
-                      "not in this reply, and should not be reproduced from memory.",
-        }
+    async def fetch_etf_series(ticker: str) -> dict[str, Any]:
+        return await _fetch("etf", ticker, id_label="ticker")
 
     async def plot_series(series_ids: list[str] | None = None,
+                          tickers: list[str] | None = None,
                           cache_ids: list[str] | None = None,
                           title: str = "Time Series",
                           date_from: str | None = None,
@@ -148,32 +205,41 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
         # and a tool that is cheaper to call wins regardless of what the other tools'
         # descriptions say about provenance. "Plot US GDP" is one call now, and the
         # observations still never enter the conversation.
-        for sid in [str(s).strip() for s in (series_ids or []) if str(s).strip()]:
-            if not await _ensure_registry():
+        #
+        # Two id lists rather than one list plus a `source` argument: a `source` makes
+        # "UNRATE against SPY" unexpressible, and drawing series from different sources
+        # on one chart is the whole reason they share a cache. The order below is the
+        # order they reach the chart, so series_ids stay leftmost in the legend.
+        requested = ([("fred", s) for s in (series_ids or [])]
+                     + [("etf", t) for t in (tickers or [])])
+        for source, raw in requested:
+            sid = str(raw).strip()
+            if not sid:
+                continue
+            if not await _ensure_registry(source):
                 return [TextContent(type="text", text=(
-                    f"Cannot reach the data server at {MCP_URL}, so '{sid}' could not "
-                    f"be fetched. Nothing was plotted."))]
+                    f"Cannot reach the data server at {MCP_URL}, or it does not publish "
+                    f"the {source} fetch tool, so '{sid}' could not be fetched. Nothing "
+                    f"was plotted."))]
             try:
-                entry = await fetch_series_into_cache("fred", sid)
+                entry = await fetch_series_into_cache(source, sid)
             except Exception as exc:
                 # An unknown id comes back as a JSON parse failure from the vendor
                 # reply, which says nothing useful to whoever typed the id. Name the
                 # likely cause and keep the original for the log.
-                logger.warning(f"plot_series: fetch {sid!r} failed: {exc}")
+                logger.warning(f"plot_series: fetch {source}:{sid!r} failed: {exc}")
                 return [TextContent(type="text", text=(
-                    f"Could not fetch '{sid}'. If that is not an exact FRED series id, "
-                    f"find it with search_fred — the id is the short code like 'GDP' or "
-                    f"'UNRATE', not the series title. Nothing was plotted."))]
+                    f"Could not fetch '{sid}'. {_ID_HINT[source]} "
+                    f"Nothing was plotted."))]
             if entry is None:
                 return [TextContent(type="text", text=(
-                    f"No series '{sid}' — check the id with search_fred. "
-                    f"Nothing was plotted."))]
+                    f"No series '{sid}'. {_ID_HINT[source]} Nothing was plotted."))]
             ids.append(str(entry["cache_id"]))
 
         if not ids:
             return [TextContent(type="text", text=(
-                "Give series_ids (FRED ids like 'GDP') or cache_ids from "
-                "fetch_fred_series."))]
+                "Give series_ids (FRED ids like 'GDP'), tickers (exchange symbols like "
+                "'SPY'), or cache_ids from fetch_fred_series / fetch_etf_series."))]
         try:
             entries = cache_entries_for(ids)
             # refresh=False: the caller has just fetched, and a second round trip per
@@ -220,6 +286,23 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
             "yourself whenever the data is going to be charted."),
     )
 
+    server.add_tool(
+        fetch_etf_series, name="fetch_etf_series",
+        description=(
+            "Fetch the end-of-day price history of an ETF, mutual fund or stock into "
+            "yada's cache and return a cache_id. Returns the series' metadata and the "
+            "id — NOT its observations, which stay in the cache so they cannot be "
+            "paraphrased or misremembered on the way to a chart.\n"
+            "- ticker: an exchange listing symbol, e.g. 'SPY', 'QQQ', 'VFIAX'. Not a "
+            "fund name: 'S&P 500 ETF' is not a ticker.\n"
+            "The cached series value is the split- and dividend-adjusted close, so it "
+            "is comparable across splits and distributions; the unadjusted OHLCV is "
+            "kept alongside it. Idempotent: fetching the same ticker again returns the "
+            "same cache_id and re-reads the provider only once its data is stale. Pass "
+            "the cache_id to plot_series, or give plot_series the ticker directly and "
+            "skip this call."),
+    )
+
     # Bound to the chart App, exactly as `plot` and `plot_report` are. A bare image
     # block is a *tool result*, which means the CLIENT decides how it appears -- and
     # Goose collapses those behind an "Output" expander, so a chart you asked for
@@ -234,21 +317,23 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
     server.add_tool(
         plot_series, name="plot_series", meta=plot_meta,
         description=(
-            "Chart one or more FRED series and return the image. **This is the tool for "
-            "charting economic data** — it fetches what it needs and draws only from "
-            "stored values, so the numbers are never ones the model supplied.\n"
-            "- series_ids: FRED ids, e.g. ['GDP'] or ['GDP','GDPC1']. Fetched "
-            "automatically if not already cached. This is the usual way to call it: "
-            "'plot US GDP' is one call.\n"
-            "- cache_ids: ids already returned by fetch_fred_series. Mixes freely with "
-            "series_ids.\n"
+            "Chart economic series and traded tickers and return the image. **This is "
+            "the tool for charting data** — it fetches what it needs and draws only "
+            "from stored values, so the numbers are never ones the model supplied.\n"
+            "- series_ids: FRED ids, e.g. ['GDP'] or ['GDP','GDPC1'].\n"
+            "- tickers: exchange listing symbols for ETFs, mutual funds and stocks, "
+            "e.g. ['SPY'] or ['SPY','QQQ']. Drawn on the adjusted close.\n"
+            "- cache_ids: ids already returned by fetch_fred_series or "
+            "fetch_etf_series.\n"
             "- title: chart title.\n"
             "- date_from / date_to: optional ISO dates to restrict the window.\n"
-            "Several series are plotted together, with the plot type and axes chosen "
-            "from their count and units. Use this rather than `plot` for anything in "
-            "FRED: `plot` charts whatever it is handed, so if the data has to come from "
-            "somewhere it comes from the model, and the chart will look right and be "
-            "wrong."),
+            "All three mix freely and anything not already cached is fetched, so 'plot "
+            "US GDP' and 'plot SPY' are each one call, and series_ids=['UNRATE'] with "
+            "tickers=['SPY'] draws both on one chart. The plot type and axes are chosen "
+            "from the series' count and units. Use this rather than `plot` for anything "
+            "in FRED or any traded ticker: `plot` charts whatever it is handed, so if "
+            "the data has to come from somewhere it comes from the model, and the chart "
+            "will look right and be wrong."),
     )
 
-    logger.info("Series tools registered: fetch_fred_series, plot_series")
+    logger.info("Series tools registered: fetch_fred_series, fetch_etf_series, plot_series")

@@ -91,6 +91,16 @@ class MCPToolRegistry:
         return [cls._tools[name] for name in names if name in cls._tools]
 
     @classmethod
+    def has(cls, name: str) -> bool:
+        """Whether a tool is present, without logging.
+
+        `get` warns and lists every tool it does hold on a miss, which is right for a
+        caller that needed the tool and wrong for a readiness gate: that asks on every
+        fetch and treats absence as a normal answer, not a fault.
+        """
+        return cls._initialized and name in cls._tools
+
+    @classmethod
     def _check_initialized(cls) -> bool:
         if not cls._initialized:
             logger.warning("MCPToolRegistry: not initialized — MCP tools are unavailable.")
