@@ -10,7 +10,7 @@ from typing import Optional
 from apps.backtrader.db.trading_db import (  # noqa: F401 -- re-exported
     TradingDb, Mode, Stage, Tier, RunStatus,
     OrderExecutionType, OrderStatusType, OrderType, TradeStatus,
-    config_id, jsonable, to_ts, mode_metadata, trading_metadata, public_metadata,
+    config_id, jsonable, to_ts, mode_metadata, trading_metadata,
 )
 
 

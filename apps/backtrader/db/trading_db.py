@@ -10,11 +10,30 @@ One database per environment (selected by ``YADA_ENV``). Inside it the run-outpu
 strategy code writes the same records whether it is simulating or trading. Shared
 tables live in the ``trading`` schema: ``strategy_configs`` is the unit that moves
 through the promotion pipeline (identified by a hash of strategy + params +
-universe) and ``promotions`` is the audit log of its stage changes.
-``public.price_series`` holds reference price data.
+universe) and ``promotions`` is the audit log of its stage changes. There is no shared reference price
+table.
 
-The table definitions here are the source of truth for the alembic migration that
-creates them (revision 0004); ``compare_metadata`` is used to keep the two in step.
+**None of these tables exist in the database today, and that is deliberate.** This module
+came from alef during the refactor; trading's home is now yada, but integrating it has not
+been started. The whole trading domain -- 26 tables, 8 union views and the four schemas --
+was created by yada's initial migration, never written to in any environment, and dropped
+when the chain was squashed to `0016_consolidated_schema`.
+
+So these definitions are not a stale copy of a live schema and nothing here needs
+reconciling with the database. They are the specification of work still ahead, and the
+migration that work writes will be built from them. Expect the `fetch_*` readers and the
+notebooks under `notebooks/trading/` to fail against a live database until then.
+
+`public.price_series` is the exception and is **not** kept. It was a ticker-keyed price
+cache in the default schema -- the one trading table outside the mode and `trading`
+schemas, sitting beside the agentic tables -- and it was dropped on purpose rather than
+pending redesign. `time_series_cache` already holds that data, per ticker, with a TTL and
+provenance.
+
+`alembic/env.py` sets ``target_metadata = None``, so autogenerate never compares this
+MetaData against the database and the mismatch stays inert. There is no automated check
+keeping the two in step, which is the price of holding the definitions ahead of the
+schema rather than behind it.
 """
 
 from __future__ import annotations
@@ -22,19 +41,17 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
-import os
 from datetime import datetime, UTC
 from enum import Enum
 from typing import Any, Optional
 
 import numpy
 import pandas
-from sqlalchemy import (BigInteger, Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer,
+from sqlalchemy import (BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Index, Integer,
                         MetaData, String, Table, create_engine, func, insert, select, text, update)
 from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 import backtrader as bt
 
-from lib.utils import read_yahoo_data
 from apps.core.environment import db_url as environment_db_url
 
 
@@ -221,24 +238,6 @@ def trading_tables(metadata: MetaData) -> MetaData:
     return metadata
 
 
-def public_tables(metadata: MetaData) -> MetaData:
-    """Reference data shared by every mode, in the default schema."""
-
-    Table(
-        "price_series", metadata,
-        Column("ticker", String(256), primary_key=True),
-        Column("date", Date, primary_key=True),
-        Column("open_price", Float, nullable=False),
-        Column("high_price", Float, nullable=False),
-        Column("low_price", Float, nullable=False),
-        Column("close_price", Float, nullable=False),
-        Column("adj_close_price", Float, nullable=False),
-        Column("volume", Float, nullable=False),
-        Column("open_interest", Float, nullable=False),
-    )
-    return metadata
-
-
 def mode_tables(metadata: MetaData, mode: str) -> MetaData:
     """The run-output tables for one mode, in the schema named after it."""
 
@@ -365,7 +364,6 @@ def build_metadata(modes: tuple[str, ...] = MODES) -> MetaData:
 
     metadata = MetaData()
     trading_tables(metadata)
-    public_tables(metadata)
     for mode in modes:
         mode_tables(metadata, mode)
     return metadata
@@ -373,10 +371,6 @@ def build_metadata(modes: tuple[str, ...] = MODES) -> MetaData:
 
 def trading_metadata() -> MetaData:
     return trading_tables(MetaData())
-
-
-def public_metadata() -> MetaData:
-    return public_tables(MetaData())
 
 
 def mode_metadata(mode: str) -> MetaData:
@@ -428,11 +422,6 @@ class TradingDb:
     @property
     def promotions(self) -> Table:
         return self.metadata.tables[f"{TRADING_SCHEMA}.promotions"]
-
-
-    @property
-    def price_series(self) -> Table:
-        return self.metadata.tables["price_series"]
 
 
     # ---- strategy configs, runs, and promotions -----------------------------------
@@ -656,39 +645,6 @@ class TradingDb:
         self._execute(insert(self.table("analyzers")).values(
             run_id=run_id, analyzer=analyzer, value=jsonable(value),
             parameters=jsonable(parameters) if parameters is not None else None))
-
-
-    # ---- reference price data --------------------------------------------------------
-
-    def insert_price_series(self, ticker: str, date: _dt.date, open_price: float, high_price: float, low_price: float,
-                            close_price: float, adj_close_price: float, volume: float, open_interest: float):
-        self._execute(insert(self.price_series).values(
-            ticker=ticker, date=date, open_price=open_price, high_price=high_price, low_price=low_price,
-            close_price=close_price, adj_close_price=adj_close_price, volume=volume, open_interest=open_interest))
-
-
-    def insert_yahoo_price_series(self, ticker: str, file_root: str = '../../../data/algorithmic_trading'):
-        """
-        Load a Yahoo quote CSV into the price series table.
-        """
-
-        file_path = os.path.abspath(f"{file_root}/{ticker}.csv")
-        data = read_yahoo_data(file_path)
-        data.rename(columns={"Open": "open_price", "High": "high_price", "Low": "low_price", "Close": "close_price",
-                             "Adj Close": "adj_close_price", "Volume": "volume"}, inplace=True)
-        data.index.names = ['date']
-        data['ticker'] = numpy.full(len(data), ticker)
-        data.to_sql("price_series", self.engine, schema="public", if_exists="append")
-
-
-    def fetch_price_series(self, ticker: str, start_date: Optional[str] = None,
-                           end_date: Optional[str] = None) -> pandas.DataFrame:
-        query, params = "SELECT * FROM public.price_series WHERE ticker = :ticker", {"ticker": ticker}
-        if start_date:
-            query += " AND date >= :start_date"; params["start_date"] = start_date
-        if end_date:
-            query += " AND date <= :end_date"; params["end_date"] = end_date
-        return self._read(query + " ORDER BY date ASC", **params)
 
 
     # ---- run output queries ----------------------------------------------------------

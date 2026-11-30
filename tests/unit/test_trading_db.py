@@ -11,7 +11,7 @@ import pytest
 
 from apps.backtrader.db.trading_db import (
     MODES, MODE_TABLES, TRADING_SCHEMA, TradingDb, build_metadata, config_id, jsonable, mode_metadata,
-    public_metadata, to_ts, trading_metadata,
+    to_ts, trading_metadata,
 )
 from apps.backtrader.db.backtest_db import BacktestDb
 
@@ -65,14 +65,17 @@ def test_event_tables_allow_many_rows_per_bar():
         assert [c.name for c in table.primary_key.columns] == ["id"]
 
 
-def test_shared_and_reference_tables():
+def test_the_shared_tables_are_the_only_unscoped_ones():
+    """Nothing this module defines belongs in `public`. `price_series` did, and was
+    dropped rather than kept for the redesign -- the agentic tables own that schema.
+    The mode and `trading` definitions stay; see the module docstring."""
     assert set(trading_metadata().tables) == {f"{TRADING_SCHEMA}.strategy_configs", f"{TRADING_SCHEMA}.promotions"}
-    assert set(public_metadata().tables) == {"price_series"}
+    assert all(table.schema is not None for table in build_metadata().sorted_tables)
 
 
 def test_build_metadata_holds_every_owned_table():
     metadata = build_metadata()
-    assert len(metadata.tables) == 2 + 1 + 3 * len(MODE_TABLES)
+    assert len(metadata.tables) == 2 + 3 * len(MODE_TABLES)
     # foreign keys resolve within the one MetaData (this is what alembic's comparison needs):
     # every mode's runs table sorts after the strategy_configs table it references
     order = [t.fullname for t in metadata.sorted_tables]
@@ -90,7 +93,6 @@ def test_trading_db_mode_selects_schema():
     assert db.schema == "paper"
     assert db.table("orders").schema == "paper"
     assert db.strategy_configs.schema == TRADING_SCHEMA
-    assert db.price_series.schema is None
 
 
 def test_trading_db_rejects_unknown_mode():
