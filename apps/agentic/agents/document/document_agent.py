@@ -205,16 +205,16 @@ async def search_series_rows(source: str, query: str) -> list[dict[str, str]]:
     downstream /api/series/fetch call.
 
     Each row: native_id (ticker or FRED series_id), title, source (the *fetch*
-    source — 'tiingo' for ETFs, 'fred' for FRED), observation_start/end (known
+    source — 'etf' for ETFs, 'fred' for FRED), observation_start/end (known
     only for FRED before fetch), plus a few display-only fields. Deduplicated by
     native_id, order preserved.
     """
     source = source.strip().lower()
 
-    if source in ("etf", "tiingo"):
+    if source == "etf":
         where, cleaned = await extract_etf_filters(query)
         hits = await ETFDataInfoAgent(query=where).retriever.ainvoke(cleaned)
-        native_key, title_key, fetch_source = "ticker", "name", "tiingo"
+        native_key, title_key, fetch_source = "ticker", "name", "etf"
         extra_keys = ("family", "category_group", "category", "exchange")
     elif source == "fred":
         where, cleaned = await extract_fred_filters(query)

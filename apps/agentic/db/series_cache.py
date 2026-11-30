@@ -28,7 +28,7 @@ _DEFAULT_CACHE_TTL_DAYS = 30
 _SOURCE_TTL_DAYS: dict[str, int] = {
     "fred": 30,
     "alpaca": 1,
-    "tiingo": 1,
+    "etf": 1,
 }
 _SOURCE_FREQUENCY_TTL_DAYS: dict[tuple[str, str], int] = {
     ("alpaca", "1Min"): 1,
@@ -260,7 +260,7 @@ class SeriesCache:
         metadata: dict[str, Any] = {"observation_count": observation_count}
         if units is not None:
             metadata["units"] = units
-        # Source-keyed catalog metadata ({"tiingo": {"family": [...], ...}}) lives
+        # Source-keyed catalog metadata ({"etf": {"family": [...], ...}}) lives
         # alongside the flat keys so the series can be filtered by reusing the
         # document-search extractors' where-dict against metadata[source].
         if catalog:

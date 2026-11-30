@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 # Catalog string fields stored per source in the metadata JSONB (must match
 # series_metadata._CATALOG). Filtered by list containment.
 _CATALOG_FIELDS = {
-    "tiingo": {"family", "category_group", "category", "exchange"},
+    "etf": {"family", "category_group", "category", "exchange"},
     "fred": {"category_name", "category_path", "seasonal_adjustment", "frequency"},
 }
 
@@ -51,7 +51,7 @@ def metadata_where(metadata_col, source: str, where: dict | None):
     """
     Translate a document-search where-dict (from extract_etf_filters / extract_fred_filters)
     into a SQLAlchemy condition over a source-keyed metadata JSONB column, e.g.
-        metadata = {"tiingo": {"family": ["VanEck..."], "exchange": ["PCX"]}}
+        metadata = {"etf": {"family": ["VanEck..."], "exchange": ["PCX"]}}
 
     Catalog values are stored as JSONB lists, so an exact match tests array membership
     (?), and $in tests any-of (?|). The same condition works for a cached series and a

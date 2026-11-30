@@ -32,7 +32,7 @@ logger = get_logger("YADA")
 # document-search filter extractor to reuse. Reusing the extractors means "VanEck fixed
 # income" / "FRED GDP" filter the cache/reports the same way they filter document search.
 _SOURCE_EXTRACTORS = {
-    "etf": ("tiingo", extract_etf_filters),
+    "etf": ("etf", extract_etf_filters),
     "fred": ("fred", extract_fred_filters),
 }
 

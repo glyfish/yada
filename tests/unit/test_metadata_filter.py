@@ -53,15 +53,15 @@ def test_flatten_empty_and_none():
 # ---------- metadata_where: catalog string fields ----------
 
 def test_exact_match_uses_has_key():
-    sql, params = _compile("tiingo", {"family": "VanEck Asset Management"})
+    sql, params = _compile("etf", {"family": "VanEck Asset Management"})
     assert ") ? " in sql          # JSONB has_key operator, not has_any
     assert "?|" not in sql
     assert "VanEck Asset Management" in params.values()
-    assert "tiingo" in params.values() and "family" in params.values()
+    assert "etf" in params.values() and "family" in params.values()
 
 
 def test_in_match_uses_has_any():
-    sql, params = _compile("tiingo", {"category": {"$in": ["Government Bonds", "High Yield Bonds"]}})
+    sql, params = _compile("etf", {"category": {"$in": ["Government Bonds", "High Yield Bonds"]}})
     assert "?|" in sql            # has_any
     assert "ARRAY[" in sql
     assert "Government Bonds" in params.values()
@@ -69,7 +69,7 @@ def test_in_match_uses_has_any():
 
 
 def test_empty_in_list_produces_no_clause():
-    clause = metadata_where(_COL, "tiingo", {"category": {"$in": []}})
+    clause = metadata_where(_COL, "etf", {"category": {"$in": []}})
     assert clause is None
 
 
@@ -93,7 +93,7 @@ def test_range_operator_mapping(op, sqlop):
 
 def test_and_produces_two_conjoined_clauses():
     sql, params = _compile(
-        "tiingo",
+        "etf",
         {"$and": [{"family": "VanEck Asset Management"}, {"category_group": "Fixed Income"}]},
     )
     assert " AND " in sql
@@ -103,18 +103,18 @@ def test_and_produces_two_conjoined_clauses():
 
 
 def test_empty_where_returns_none():
-    assert metadata_where(_COL, "tiingo", {}) is None
-    assert metadata_where(_COL, "tiingo", None) is None
+    assert metadata_where(_COL, "etf", {}) is None
+    assert metadata_where(_COL, "etf", None) is None
 
 
 def test_unknown_field_ignored_returns_none():
-    assert metadata_where(_COL, "tiingo", {"bogus": "x"}) is None
+    assert metadata_where(_COL, "etf", {"bogus": "x"}) is None
 
 
 def test_field_not_in_source_vocab_ignored():
-    # 'frequency' is a fred field; under tiingo it is neither catalog nor range → ignored.
-    assert metadata_where(_COL, "tiingo", {"frequency": "Monthly"}) is None
+    # 'frequency' is a fred field; under etf it is neither catalog nor range → ignored.
+    assert metadata_where(_COL, "etf", {"frequency": "Monthly"}) is None
 
 
 def test_source_case_insensitive():
-    assert metadata_where(_COL, "TIINGO", {"family": "VanEck Asset Management"}) is not None
+    assert metadata_where(_COL, "ETF", {"family": "VanEck Asset Management"}) is not None

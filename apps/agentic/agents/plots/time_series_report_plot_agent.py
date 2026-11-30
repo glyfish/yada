@@ -53,7 +53,7 @@ def _load_series_by_cache_id(
 ) -> tuple[list[datetime], list[float]]:
     try:
         # Reports are durable references — load the persisted snapshot even if the
-        # cache entry has aged out (Tiingo TTL is only a day), so a saved report can
+        # cache entry has aged out (the ETF TTL is only a day), so a saved report can
         # always be plotted without a re-fetch.
         entry = SeriesCache._get_by_cache_id_sync(cache_id, include_expired=True)
         if entry is None:
@@ -79,7 +79,7 @@ def _load_series_by_cache_id(
 
 
 # The metadata field that best describes a series per source, shown in the legend table.
-_CATEGORY_FIELD = {"tiingo": "category", "fred": "category_name"}
+_CATEGORY_FIELD = {"etf": "category", "fred": "category_name"}
 
 
 def _series_category(entry: dict) -> str:

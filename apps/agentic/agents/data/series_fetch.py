@@ -14,7 +14,7 @@ logger = get_logger("YADA")
 # The caching wrapper fetches the full series into SeriesCache (or returns the cached
 # entry when still fresh) and preserves the cache_id across refreshes.
 SERIES_SOURCE_SPECS = {
-    "tiingo": ("tiingo_price_series", "tiingo_series_info", CachingTiingoTool, "ticker"),
+    "etf": ("etf_price_series", "etf_series_info", CachingTiingoTool, "ticker"),
     "fred": ("fred_series_observations", "fred_series_info", CachingFredTool, "series_id"),
 }
 

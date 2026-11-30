@@ -28,14 +28,14 @@ This means:
   ```text
   gly.fish/
   ├── navi/      # the library (provides the `lib` package) — required
-  ├── meida/     # the MCP data server (FRED/Tiingo over SSE) — required to run
+  ├── meida/     # the MCP data server (FRED and ETF tools over SSE) — required to run
   └── yada/      # this repo
   ```
 
 - Installing YADA's requirements (`pip install -r requirements.txt`) installs `navi` in editable
   mode, so local changes to `navi` are picked up immediately.
-- The data API clients (FRED, Tiingo, BLS) and the SSE **MCP client** live in `navi`; YADA calls
-  them through the agents and the MCP tool registry.
+- The SSE **MCP client** lives in `navi`; the data API clients (FRED, ETF, BLS and the rest) live
+  in `meida`. YADA calls them through the agents and the MCP tool registry.
 
 See [navi's README](https://github.com/glyfish/navi) for the library's own setup and feature list.
 
@@ -57,7 +57,7 @@ Supporting pieces:
 - **LLMs** via LangChain — OpenAI or Anthropic, selectable through env vars.
 - **Vector stores** — ChromaDB collections persisted under `.db/` (FRED, ETF, GitHub, research, PDF).
 - **Relational cache** — PostgreSQL (SQLAlchemy + Alembic) holding the time-series cache and saved reports (`public`), the strategy-config registry and promotion log (`trading`), and the run output of each trading mode (`backtest`, `paper`, `live` schemas). One database per environment (`yada` for prod, `yada_dev` for dev), selected by `YADA_ENV`; the API verifies on startup that the database is migrated to the code's head.
-- **MCP** — the agents fetch live data through the [`meida`](https://github.com/glyfish/meida) MCP server (FastMCP, FRED/Tiingo tools over SSE).
+- **MCP** — the agents fetch live data through the [`meida`](https://github.com/glyfish/meida) MCP server (FastMCP, `fred_*` and `etf_*` tools over SSE).
 - **Web UI** — a static frontend in `html/`, served at `/`.
 - **Tracing** — optional LangSmith integration.
 
@@ -81,7 +81,7 @@ requirements.in      Top-level deps (includes `-e ../navi`); compiled to require
 - **Python 3.14** (this repo pins `3.14.7`)
 - **[`navi`](https://github.com/glyfish/navi)** cloned as a sibling directory (see above)
 - **PostgreSQL** — one database per environment (`yada` for prod, `yada_dev` for dev) holding the cache, reports, and trading tables
-- The **[`meida`](https://github.com/glyfish/meida)** MCP server running — exposes FRED/Tiingo tools at `MCP_URL` (default `http://localhost:8080/sse`); also a sibling repo built on `navi`
+- The **[`meida`](https://github.com/glyfish/meida)** MCP server running — exposes the FRED and ETF tools at `MCP_URL` (default `http://localhost:8080/sse`); also a sibling repo built on `navi`
 - API keys (see [Configuration](#configuration))
 
 ## Setup
@@ -107,7 +107,7 @@ YADA_ENV=prod alembic upgrade head
 ## Running
 
 ```bash
-# 1. Start the meida MCP server (sibling repo) so the FRED/Tiingo tools are
+# 1. Start the meida MCP server (sibling repo) so the FRED and ETF tools are
 #    reachable at MCP_URL. From the meida checkout:
 #        python mcp_server/server.py        # serves SSE on http://localhost:8080
 #    See https://github.com/glyfish/meida for its setup.
@@ -132,8 +132,10 @@ Then open <http://localhost:8000/> — the web UI is served from `html/` at the 
 
 ## Configuration
 
-Environment variables are loaded from `.env` at startup. The data-source keys (`FRED_API_KEY`,
-`BLS_API_KEY`, Tiingo) are shared with `navi` — see [navi's .env.example](https://github.com/glyfish/navi/blob/main/.env.example).
+Environment variables are loaded from `.env` at startup. `FRED_API_KEY` and `BLS_API_KEY` are used
+by this repo — the FRED discovery crawl reads the former directly. There is **no ETF provider key
+here**: yada reaches the ETF data provider only through meida's MCP server, so that key lives in
+meida's `.env` as `ETF_DATA_API_KEY`.
 
 | Variable | Required | Description |
 | --- | --- | --- |

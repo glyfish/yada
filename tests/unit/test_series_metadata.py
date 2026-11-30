@@ -15,33 +15,33 @@ from apps.agentic.core.agents.series_metadata import (
 # ---------- merge_source_metadata ----------
 
 def test_merge_single_dict_passthrough():
-    d = {"tiingo": {"family": ["VanEck Asset Management"]}}
-    assert merge_source_metadata([d]) == {"tiingo": {"family": ["VanEck Asset Management"]}}
+    d = {"etf": {"family": ["VanEck Asset Management"]}}
+    assert merge_source_metadata([d]) == {"etf": {"family": ["VanEck Asset Management"]}}
 
 
 def test_merge_unions_and_dedupes_within_source():
     merged = merge_source_metadata([
-        {"tiingo": {"category": ["Corporate Bonds"]}},
-        {"tiingo": {"category": ["High Yield Bonds", "Corporate Bonds"]}},
+        {"etf": {"category": ["Corporate Bonds"]}},
+        {"etf": {"category": ["High Yield Bonds", "Corporate Bonds"]}},
     ])
-    assert merged == {"tiingo": {"category": ["Corporate Bonds", "High Yield Bonds"]}}
+    assert merged == {"etf": {"category": ["Corporate Bonds", "High Yield Bonds"]}}
 
 
 def test_merge_preserves_first_seen_order():
     merged = merge_source_metadata([
-        {"tiingo": {"category": ["B", "A"]}},
-        {"tiingo": {"category": ["A", "C"]}},
+        {"etf": {"category": ["B", "A"]}},
+        {"etf": {"category": ["A", "C"]}},
     ])
-    assert merged["tiingo"]["category"] == ["B", "A", "C"]
+    assert merged["etf"]["category"] == ["B", "A", "C"]
 
 
 def test_merge_keeps_sources_separate():
     merged = merge_source_metadata([
-        {"tiingo": {"family": ["VanEck Asset Management"]}},
+        {"etf": {"family": ["VanEck Asset Management"]}},
         {"fred": {"frequency": ["Monthly"]}},
     ])
     assert merged == {
-        "tiingo": {"family": ["VanEck Asset Management"]},
+        "etf": {"family": ["VanEck Asset Management"]},
         "fred": {"frequency": ["Monthly"]},
     }
 
@@ -59,11 +59,11 @@ def _entry(source, source_meta):
 
 def test_report_metadata_merges_two_same_source_series():
     tsi = [
-        _entry("tiingo", {"family": ["VanEck Asset Management"], "category": ["Corporate Bonds"]}),
-        _entry("tiingo", {"family": ["VanEck Asset Management"], "category": ["Government Bonds"]}),
+        _entry("etf", {"family": ["VanEck Asset Management"], "category": ["Corporate Bonds"]}),
+        _entry("etf", {"family": ["VanEck Asset Management"], "category": ["Government Bonds"]}),
     ]
     md = report_metadata_from_series(tsi)
-    assert md == {"tiingo": {
+    assert md == {"etf": {
         "family": ["VanEck Asset Management"],
         "category": ["Corporate Bonds", "Government Bonds"],
     }}
@@ -71,22 +71,22 @@ def test_report_metadata_merges_two_same_source_series():
 
 def test_report_metadata_mixed_sources():
     tsi = [
-        _entry("tiingo", {"family": ["VanEck Asset Management"]}),
+        _entry("etf", {"family": ["VanEck Asset Management"]}),
         _entry("fred", {"frequency": ["Monthly"]}),
     ]
     md = report_metadata_from_series(tsi)
-    assert set(md) == {"tiingo", "fred"}
+    assert set(md) == {"etf", "fred"}
     assert md["fred"]["frequency"] == ["Monthly"]
 
 
 def test_report_metadata_skips_entries_without_source_metadata():
     tsi = [
-        {"source": "tiingo", "metadata": {"units": "USD"}},   # no tiingo key
+        {"source": "etf", "metadata": {"units": "USD"}},   # no etf key
         {"source": "fred"},                                    # no metadata at all
-        _entry("tiingo", {"family": ["VanEck Asset Management"]}),
+        _entry("etf", {"family": ["VanEck Asset Management"]}),
     ]
     md = report_metadata_from_series(tsi)
-    assert md == {"tiingo": {"family": ["VanEck Asset Management"]}}
+    assert md == {"etf": {"family": ["VanEck Asset Management"]}}
 
 
 def test_report_metadata_empty_input():

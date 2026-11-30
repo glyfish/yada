@@ -13,7 +13,7 @@ logger = get_logger("YADA")
 # the document-search filter extractors (extract_etf_filters / extract_fred_filters)
 # filter on, so a cached series can be filtered by reusing those extractors.
 _CATALOG = {
-    "tiingo": {
+    "etf": {
         "loader": FinanceDatabaseLoader,
         "key": "ticker",
         "fields": ("family", "category_group", "category", "exchange"),
@@ -72,7 +72,7 @@ def catalog_metadata(source: str, native_id: str) -> dict:
     """
     Look up a series' catalog metadata in the ETF/FRED document store and return it as a
     source-keyed dict of field -> [value] lists, e.g.
-        {"tiingo": {"family": ["VanEck"], "category_group": ["Fixed Income"], ...}}
+        {"etf": {"family": ["VanEck"], "category_group": ["Fixed Income"], ...}}
 
     Single-element lists so it merges uniformly with a report's aggregated metadata
     (see merge_source_metadata). Returns {} when the source is unknown or no catalog row

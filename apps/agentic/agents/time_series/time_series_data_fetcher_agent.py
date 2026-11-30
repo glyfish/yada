@@ -21,8 +21,8 @@ class TimeSeriesDataFetcherAgent(LinearAgent):
     _mcp_tool_names: list[str] = [
         "fred_series_observations",
         "fred_series_info",
-        "tiingo_price_series",
-        "tiingo_series_info",
+        "etf_price_series",
+        "etf_series_info",
     ]
 
 
@@ -44,11 +44,11 @@ class TimeSeriesDataFetcherAgent(LinearAgent):
                     info_tool=by_name.get("fred_series_info"),
                 )
             )
-        if "tiingo_price_series" in by_name:
+        if "etf_price_series" in by_name:
             wrapped.append(
                 CachingTiingoTool(
-                    wrapped=by_name["tiingo_price_series"],
-                    info_tool=by_name.get("tiingo_series_info"),
+                    wrapped=by_name["etf_price_series"],
+                    info_tool=by_name.get("etf_series_info"),
                 )
             )
         if not wrapped:
@@ -71,7 +71,7 @@ class TimeSeriesDataFetcherAgent(LinearAgent):
             When fetching FRED data use the fred_series_observations tool with a limit of
             10000 to retrieve the full series.
 
-            For ETF, mutual fund, or stock price history, use the tiingo_price_series tool
+            For ETF, mutual fund, or stock price history, use the etf_price_series tool
             with the ticker symbol (e.g. SPY); it returns the full adjusted-close price series.
             </instructions>
             """

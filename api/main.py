@@ -683,9 +683,9 @@ async def _reports_matching_filter(phrase: str, source: str = "",
     """
     source = (source or "").strip().lower()
     plan = {
-        "etf": [(extract_etf_filters, "tiingo")],
+        "etf": [(extract_etf_filters, "etf")],
         "fred": [(extract_fred_filters, "fred")],
-    }.get(source, [(extract_etf_filters, "tiingo"), (extract_fred_filters, "fred")])
+    }.get(source, [(extract_etf_filters, "etf"), (extract_fred_filters, "fred")])
 
     matched: dict[str, dict] = {}
     any_filter = False
@@ -704,7 +704,7 @@ async def _reports_matching_filter(phrase: str, source: str = "",
     # source by returning reports that contain that store's data; with no source given,
     # the request is genuinely unfilterable, so show everything.
     all_reports = await ReportCache.list_reports(owner=owner)
-    src_key = {"etf": "tiingo", "fred": "fred"}.get(source)
+    src_key = source if source in ("etf", "fred") else None
     if src_key:
         return [r for r in all_reports if src_key in (r.get("metadata") or {})]
     return all_reports
@@ -739,7 +739,7 @@ async def search_series(
     """
     Structured search over the ETF or FRED metadata store, returning selectable
     rows for the report-builder table. Uses the same LLM filter extraction as the
-    chat search agents. Rows carry the fetch source ('tiingo' for ETFs, 'fred' for
+    chat search agents. Rows carry the fetch source ('etf' for ETFs, 'fred' for
     FRED) so each selection can be handed straight to /api/series/fetch.
     """
     src = source.strip().lower()
