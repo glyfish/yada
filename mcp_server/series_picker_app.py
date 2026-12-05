@@ -172,8 +172,8 @@ HTML = r"""<!doctype html>
       <table>
         <thead><tr>
           <th style="width:2rem"><input id="all" type="checkbox" title="Select all shown"></th>
-          <th>ID</th><th>Title</th><th>Units</th><th>Freq</th>
-          <th class="num">Pop.</th><th>Start</th><th>End</th>
+          <th>ID</th><th>Src</th><th>Title</th><th>Units</th><th>Freq</th>
+          <th>Start</th><th>End</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
@@ -284,88 +284,47 @@ function rowsFrom(result){
   return null;
 }
 
+// The row's own id, whatever its source calls it. The selection map, the filter and
+// the fetch all go through this, so the page never names `series_id` or `symbol` and
+// never branches on source.
+function rid(r){ return (r && r.native_id) || ''; }
+
 function describeSearch(){
-  var a = toolArgs || {};
-  var bits = [];
-  if (a.category) bits.push('category "' + a.category + '"');
-  if (a.query) bits.push('"' + a.query + '"');
-  if (a.frequency) bits.push(a.frequency);
+  // The model chose the candidates, so the header says how many and from where rather
+  // than echoing a query -- there is no query any more.
+  var srcs = {};
+  (all || []).forEach(function(r){ srcs[r.source] = (srcs[r.source] || 0) + 1; });
+  var bits = Object.keys(srcs).sort().map(function(s){ return srcs[s] + ' ' + s; });
   return bits.join(' + ');
 }
 
-// ---- dead ends that are one click from resolved --------------------------------
-// `available` is the envelope's own escape hatch: on ambiguous_filter it carries the
-// category paths that DO exist ('housing' is four of them), on unresolvable_filter the
-// top-level names, and on no_match the series whose titles match SOME of the words.
-// The tool's `detail` tells the reader to "call again with one of the paths in
-// `available`" -- and this page rendered the detail and not the paths, so for an
-// ambiguous category the instruction pointed at nothing on screen, and for a failed
-// query it pointed "above" at content that was never drawn. Each value is now a button
-// that re-runs the search HERE, which is the one thing the chat cannot do on the
-// user's behalf: a proxied call never reaches the transcript, so the model does not
-// learn the user resolved it and cannot pick up where they left off.
-function searchLimit(){
-  // The table's size, not search_fred's default of 10 -- this is still a picker.
-  return (envelope && envelope.limit) || (toolArgs && toolArgs.limit) || 100;
-}
-
-function argsFor(key, value){
-  // Two shapes, and the key says which. Anything beginning "category" is a path or a
-  // root name; anything else is a suggestion rendered "ICSA — Initial Claims", whose
-  // id is the first token. Split on whitespace rather than on the separator so the em
-  // dash's encoding cannot break it, and because a series_id never contains a space.
-  // search_fred matches an exact series_id as well as title text.
-  if (key.indexOf('category') === 0) return {category: value, limit: searchLimit()};
-  return {query: String(value).split(/\s/)[0], limit: searchLimit()};
-}
-
-function showChoices(env){
-  var box = $('choices'), avail = (env && env.available) || {};
+// ---- ids that resolved to nothing ----------------------------------------------
+// The old page rendered `available` here as buttons that re-ran the search in place.
+// That is gone with the search: the model now picks the candidates, so a bad id is not
+// something the user can fix by clicking -- only the model can look it up again. So
+// this reports rather than offers, and names the ids verbatim so the next request can
+// correct them.
+function showMissing(env){
+  var box = $('choices'), miss = (env && env.missing) || [];
   box.textContent = '';
-  var keys = Object.keys(avail).filter(function(k){ return (avail[k] || []).length; });
-  if (!keys.length){ box.classList.add('hide'); return; }
-  keys.forEach(function(key){
-    var lbl = document.createElement('div');
-    lbl.className = 'lbl';
-    lbl.textContent = key + ':';
-    box.appendChild(lbl);
-    var opts = document.createElement('div');
-    opts.className = 'opts';
-    avail[key].forEach(function(v){
-      var b = document.createElement('button');
-      b.className = 'opt';
-      b.textContent = v;
-      b.addEventListener('click', function(){ research(argsFor(key, v), v); });
-      opts.appendChild(b);
-    });
-    box.appendChild(opts);
+  if (!miss.length){ box.classList.add('hide'); return; }
+  var lbl = document.createElement('div');
+  lbl.className = 'lbl';
+  lbl.textContent = miss.length + ' id' + (miss.length > 1 ? 's' : '')
+                  + ' matched nothing and are not listed below:';
+  box.appendChild(lbl);
+  var opts = document.createElement('div');
+  opts.className = 'opts';
+  miss.forEach(function(v){
+    var b = document.createElement('span');
+    b.className = 'opt';
+    b.textContent = v;
+    opts.appendChild(b);
   });
+  box.appendChild(opts);
   box.classList.remove('hide');
 }
 
-// Re-run the search in place. `render` already takes a CallToolResult and reads it
-// three ways, and the proxy returns exactly that shape, so the host's notification
-// and this share one path rather than growing a second reader.
-function research(args, label){
-  $('choices').classList.add('hide');
-  // The header, not say(): #status lives inside #picker, which is hidden whenever
-  // there is nothing to pick -- which is precisely when these buttons are on screen.
-  $('sub').textContent = 'Searching ' + (label || '') + '…';
-  reportSize();
-  rpc('tools/call', {name: 'search_fred', arguments: args}, 120000)
-    .then(function(res){
-      // Replaces what the search WAS, so the header and a second re-search describe
-      // this search rather than the one the model originally ran.
-      toolArgs = args;
-      render(res);
-    })
-    .catch(function(err){
-      $('sub').textContent = 'Could not search again: '
-        + ((err && err.message) || String(err));
-      showChoices(envelope);
-      reportSize();
-    });
-}
 
 function render(result){
   envelope = rowsFrom(result);
@@ -381,11 +340,10 @@ function render(result){
   all = envelope.series || [];
   var what = describeSearch();
   var head = all.length
-    ? all.length + ' of ' + (envelope.total || all.length).toLocaleString()
-      + ' matches, most popular first'
-    : (envelope.detail || 'Nothing matched.');
+    ? all.length + ' series to choose from'
+    : (envelope.detail || 'No series were loaded.');
   $('sub').textContent = what ? head + ' · ' + what : head;
-  showChoices(envelope);
+  showMissing(envelope);
   // With no rows there is nothing to tick, so the filter, the table and the whole form
   // below it are noise. Hidden rather than left empty, which is what made an ambiguous
   // category read as a broken view: a detail line nobody could act on, over a table
@@ -415,23 +373,27 @@ function draw(rows){
   $('empty').textContent = all.length ? 'No row matches the filter.' : 'No series yet.';
   rows.forEach(function(r){
     var tr = document.createElement('tr');
-    tr.className = 'row' + (sel.has(r.series_id) ? ' sel' : '');
+    tr.className = 'row' + (sel.has(rid(r)) ? ' sel' : '');
     var cc = document.createElement('td');
     var cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.checked = sel.has(r.series_id);
+    cb.type = 'checkbox'; cb.checked = sel.has(rid(r));
     cc.appendChild(cb);
     var idc = document.createElement('td');
     var code = document.createElement('code');
-    code.textContent = r.series_id || '';
+    code.textContent = rid(r);
     idc.appendChild(code);
-    tr.append(cc, idc, td(r.title, 'title'), td(r.units), td(r.frequency_class),
-              td(r.popularity, 'num'), td(r.observation_start), td(r.observation_end));
+    // Start and End are BLANK for ETF rows and that is correct, not missing data:
+    // FRED publishes coverage in its catalogue, while a fund's range is only known once
+    // its prices are fetched. An empty cell says so; hiding the column would imply the
+    // two sources describe themselves alike.
+    tr.append(cc, idc, td(r.source), td(r.title, 'title'), td(r.units), td(r.frequency),
+              td(r.observation_start), td(r.observation_end));
     function toggle(on){
-      on ? sel.set(r.series_id, r) : sel.delete(r.series_id);
+      on ? sel.set(rid(r), r) : sel.delete(rid(r));
       tr.classList.toggle('sel', on); cb.checked = on; refresh();
     }
     tr.addEventListener('click', function(e){
-      if (e.target !== cb) toggle(!sel.has(r.series_id));
+      if (e.target !== cb) toggle(!sel.has(rid(r)));
     });
     cb.addEventListener('change', function(){ toggle(cb.checked); });
     tb.appendChild(tr);
@@ -457,9 +419,10 @@ function shown(){
   var q = $('filter').value.trim().toLowerCase();
   if (!q) return all;
   return all.filter(function(r){
-    return (r.series_id || '').toLowerCase().indexOf(q) >= 0
+    return rid(r).toLowerCase().indexOf(q) >= 0
         || (r.title || '').toLowerCase().indexOf(q) >= 0
-        || (r.units || '').toLowerCase().indexOf(q) >= 0;
+        || (r.units || '').toLowerCase().indexOf(q) >= 0
+        || (r.source || '').toLowerCase().indexOf(q) >= 0;
   });
 }
 function applyFilter(){ draw(shown()); refresh(); }
@@ -479,7 +442,7 @@ function refresh(){
                         : (!n && titled) ? 'Select at least one series'
                         : '';
   var vis = shown();
-  $('all').checked = vis.length > 0 && vis.every(function(r){ return sel.has(r.series_id); });
+  $('all').checked = vis.length > 0 && vis.every(function(r){ return sel.has(rid(r)); });
   // Default the range to the earliest start in the selection, as the browser form does.
   // ISO dates sort lexicographically, so a string min is a date min.
   if (!$('from').dataset.touched){
@@ -496,7 +459,7 @@ $('title').addEventListener('input', refresh);
 $('from').addEventListener('input', function(){ $('from').dataset.touched = '1'; });
 $('all').addEventListener('change', function(){
   var on = $('all').checked;
-  shown().forEach(function(r){ on ? sel.set(r.series_id, r) : sel.delete(r.series_id); });
+  shown().forEach(function(r){ on ? sel.set(rid(r), r) : sel.delete(rid(r)); });
   draw(shown());
 });
 
@@ -584,10 +547,15 @@ $('create').addEventListener('click', function(){
       }).catch(fail);
     }
     var r = picks[i];
-    say('Fetching ' + (i+1) + ' of ' + picks.length + ': ' + r.series_id + '…');
-    return callTool('fetch_fred_series', {series_id: r.series_id})
-      .then(function(e){ if (e.cache_id) ids.push(e.cache_id); else failed.push(r.series_id); })
-      .catch(function(){ failed.push(r.series_id); })
+    say('Fetching ' + (i+1) + ' of ' + picks.length + ': ' + rid(r) + '…');
+    // The row names its own fetch tool AND the argument that tool takes, so this page
+    // holds no source-specific tool name. Both come from the server, which reads them
+    // from SERIES_SOURCE_SPECS rather than anyone retyping that FRED says `series_id`
+    // and ETF says `ticker`.
+    var fargs = {}; fargs[r.fetch_arg || 'series_id'] = rid(r);
+    return callTool(r.fetch_tool || 'fetch_fred_series', fargs)
+      .then(function(e){ if (e.cache_id) ids.push(e.cache_id); else failed.push(rid(r)); })
+      .catch(function(){ failed.push(rid(r)); })
       .then(function(){ return step(i+1); });
   }
 
@@ -613,7 +581,7 @@ window.addEventListener('message', function(e){
   if (!d || !d.method) return;
   if (d.method === 'ui/notifications/tool-input' && d.params){
     toolArgs = d.params.arguments || d.params;
-    if (!envelope) $('sub').textContent = 'Searching ' + (describeSearch() || '…');
+    if (!envelope) $('sub').textContent = 'Loading the chosen series…';
     reportSize();
   }
   if (d.method === 'ui/notifications/tool-result') render(d.params);

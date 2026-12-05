@@ -444,15 +444,15 @@ def _roots() -> list[str]:
         return []
 
 
-def register(server, picker_uri: str | None = None,
-             picker_meta: dict | None = None) -> None:
+def register(server) -> None:
     """
-    Register search_fred, describe_fred and -- when an App page is supplied --
-    open_create_report_view.
+    Register search_fred and describe_fred.
 
-    The picker pair is threaded in rather than imported so this module stays unaware of
-    which page it is bound to, exactly as series_tools does for the chart App. Passing
-    neither simply omits the view tool, which is what a host with no App support wants.
+    `open_create_report_view` used to live here, and that was the whole problem: the view
+    took `search_fred`'s arguments and returned `FredSeries`, so it was FRED-only in its
+    schema rather than merely its prose. It is now `picker_tools`, which takes ids the
+    model has already chosen -- from either catalogue, or both -- and hydrates them. This
+    module is back to being the FRED tools and nothing else.
 
     add_tool rather than the decorator, for the same reason document_tools gives: the
     descriptions carry live counts and the real top-level category names, and a decorator
@@ -475,19 +475,6 @@ def register(server, picker_uri: str | None = None,
                       limit: int = DESCRIBE_LIMIT) -> FredCategories:
         return _tool_call("describe_fred", {"category": category, "limit": limit},
                           lambda: _describe(category, limit))
-
-    def open_create_report_view(query: str | None = None, category: str | None = None,
-                                frequency: str | None = None,
-                                seasonally_adjusted: bool | None = None,
-                                limit: int = 100) -> FredHits:
-        # Same search as search_fred, same ranking, a wider default page. The only
-        # difference is the App binding on the tool definition, which is what makes the
-        # host mount the picker instead of printing rows into the chat.
-        return _tool_call("open_create_report_view",
-                          {"query": query, "category": category, "frequency": frequency,
-                           "seasonally_adjusted": seasonally_adjusted, "limit": limit},
-                          lambda: _search(query, category, frequency,
-                                          seasonally_adjusted, limit))
 
     roots = _roots()
     root_line = (f" The {len(roots)} top-level categories are "
@@ -553,35 +540,5 @@ def register(server, picker_uri: str | None = None,
             "category name is uncertain."),
     )
 
-    if picker_uri and picker_meta is not None:
-        server.add_tool(
-            open_create_report_view, name="open_create_report_view",
-            meta=picker_meta,
-            description=(
-                "Open the report-builder VIEW, pre-loaded with a FRED search -- search_fred's five "
-                "arguments, ranked most popular first -- so the user picks the series and the view "
-                "saves the report itself.\nCall this -- not search_fred -- on either shape: the "
-                "request names a create / build / new time series report VIEW, table or picker ('in a "
-                "create time series report view show the most popular commodities series'); or it "
-                "asks for a REPORT but leaves WHICH series undecided ('build me a report on housing "
-                "prices') -- pick for them and the report holds series they never chose.\nWhen the "
-                "request fixes the set itself and names no view -- named series, or a rule needing no "
-                "judgement ('the 5 most popular housing series') -- use search_fred -> "
-                "fetch_fred_series -> create_report instead; the view would make them re-pick it and "
-                "returns no report_id here.\n- category: PREFER THIS for a topic word. Measured: "
-                "category='commodities' resolves to 'Prices > Commodities', returning crude oil, "
-                "ground beef and Brent first, while query='commodities' matches the word in titles: "
-                "9,436 hits, 6,188 of them producer price indexes. An ambiguous name ('housing' is "
-                "four categories) returns candidates, no rows, an empty page.\n- query: FRED's own "
-                "spelling of a measure ('gross domestic product', not 'GDP').\n- limit: rows in the "
-                f"table, default 100, capped at {MAX_LIMIT}. The user picks only from these, not the "
-                "rest of the matches, so a picker wants a tableful, not a chat-sized page.\nSTOP and "
-                "say the view is open. Do NOT call fetch_fred_series or create_report: the view does "
-                "both on Create, and a report made here would duplicate theirs. That save is "
-                "invisible to this conversation, so do not report a report_id you were not given."),
-        )
-        logger.info("FRED tools registered: search_fred, describe_fred, "
-                    "open_create_report_view")
-        return
 
     logger.info("FRED tools registered: search_fred, describe_fred")

@@ -93,6 +93,7 @@ from mcp_server.document_tools import register as register_document_tools  # noq
 from apps.core.identity import current_user_id  # noqa: E402
 from mcp_server.fred_tools import register as register_fred_tools  # noqa: E402
 from mcp_server.etf_tools import register as register_etf_tools  # noqa: E402
+from mcp_server.picker_tools import register as register_picker_tools  # noqa: E402
 from mcp_server.series_tools import register as register_series_tools  # noqa: E402
 from mcp_server.report_tools import register as register_report_tools  # noqa: E402
 from mcp_server.request_log import install as install_request_log  # noqa: E402
@@ -434,7 +435,8 @@ server = MCPServer("yada", version=VERSION, extensions=[apps])
 # that is a Postgres connect and a reflect, with no Chroma scan.
 _initialize()
 register_document_tools(server)
-register_fred_tools(server, SERIES_PICKER_URI, _bind(SERIES_PICKER_URI))
+register_fred_tools(server)
+register_picker_tools(server, SERIES_PICKER_URI, _bind(SERIES_PICKER_URI))
 register_series_tools(server, PLOT_URI, _bind(PLOT_URI))
 register_etf_tools(server)
 register_report_tools(server, REPORT_MANAGE_URI, _bind(REPORT_MANAGE_URI))

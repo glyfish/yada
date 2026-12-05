@@ -29,30 +29,30 @@ def page():
     return S._stamp(dict((u, h) for u, h, *_ in S._APP_PAGES)[S.SERIES_PICKER_URI])
 
 
-#: Two real series, trimmed to the columns the table draws.
+#: Two series in the hydrated shape, deliberately ONE PER SOURCE. A fixture of two FRED
+#: rows would pass every test below while the page was still FRED-only.
 ROWS = [
-    {"series_id": "GDP", "title": "Gross Domestic Product", "units": "Bil. of $",
-     "frequency_class": "quarterly", "popularity": 95,
-     "observation_start": "1947-01-01", "observation_end": "2026-06-01"},
-    {"series_id": "UNRATE", "title": "Unemployment Rate", "units": "Percent",
-     "frequency_class": "monthly", "popularity": 92,
-     "observation_start": "1948-01-01", "observation_end": "2026-10-01"},
+    {"source": "fred", "native_id": "GDP", "title": "Gross Domestic Product",
+     "units": "Bil. of $", "frequency": "quarterly",
+     "observation_start": "1947-01-01", "observation_end": "2026-06-01",
+     "fetch_tool": "fetch_fred_series", "fetch_arg": "series_id",
+     "extra": {"popularity": 95}},
+    # No observation range, as every ETF row has none until its prices are fetched.
+    {"source": "etf", "native_id": "SPY", "title": "SPDR S&P 500 ETF Trust",
+     "units": "USD", "frequency": "daily",
+     "observation_start": None, "observation_end": None,
+     "fetch_tool": "fetch_etf_series", "fetch_arg": "ticker",
+     "extra": {"family": "State Street Global Advisors", "exchange": "PCX"}},
 ]
 
-OK_RESULT = {"status": "ok", "total": 2, "limit": 100, "series": ROWS}
+OK_RESULT = {"status": "ok", "total": 2, "missing": [], "series": ROWS}
 
-AMBIGUOUS_RESULT = {
-    "status": "ambiguous_filter", "total": 4, "limit": 100, "series": [],
-    "detail": "'housing' matches 4 categories (exact name, 4 matches); no search was "
-              "run. Call again with one of the paths in `available`, or describe_fred "
-              "to compare them.",
-    "available": {"category": [
-        "Production & Business Activity > Housing",
-        "Prices > Consumer Price Indexes (CPI and PCE) > Housing",
-        "International Data > Indicators > Prices > Consumer Price Indexes > Housing",
-        "International Data > Indicators > Production & Business Activity > Housing"]},
+MISSING_RESULT = {
+    "status": "ok", "total": 1, "series": ROWS[:1],
+    "missing": ["etf:NOT_A_TICKER", "fred:NOPE"],
+    "detail": "2 id(s) matched nothing and are not in the table: etf:NOT_A_TICKER, "
+              "fred:NOPE. Check the spelling against search_fred or search_etf.",
 }
-
 
 def _deliver(result: dict) -> str:
     """The host's tool-result notification, in the shape the page's listener reads."""
@@ -168,62 +168,83 @@ def test_the_initial_state_shows_no_hint(page):
 # ---------- the dead end that `available` exists to end ----------
 
 @needs_engine
-def test_an_ambiguous_category_offers_its_candidates_as_buttons(page):
-    """The defect this closes: the tool's detail says to use "one of the paths in
-    `available`" and the page rendered the detail and not the paths."""
-    res = run(page, _deliver(AMBIGUOUS_RESULT) + """
+def test_ids_that_matched_nothing_are_named_rather_than_dropped(page):
+    """Replaces three tests of the old in-page search. The page no longer searches, so
+    there are no candidate buttons to click: a bad id is something only the model can
+    look up again. What the page owes the user is to SAY which ids are absent, because
+    a table one row short with no explanation is the failure this design exists to
+    avoid."""
+    res = run(page, _deliver(MISSING_RESULT) + """
 var box = __get('choices');
 __result.shown = !box.classList.contains('hide');
-__result.groups = box.children.length;
-__result.buttons = box.children[1].children.map(function(b){ return b.textContent; });
-__result.pickerHidden = __get('picker').classList.contains('hide');
-__result.sub = __get('sub').textContent;
+__result.text = box.textContent;
+__result.rows = __get('rows').children.length;
 """)
     _assert_clean(res)
     assert res["shown"] is True
-    assert res["groups"] == 2, "one label plus one row of options"
-    assert res["buttons"] == AMBIGUOUS_RESULT["available"]["category"], (
-        "every candidate the tool offered must be clickable")
-    assert res["pickerHidden"] is True, (
-        "with no rows the filter, the table and the whole form below are noise")
-    assert "4 categories" in res["sub"], "the tool's own explanation is still shown"
+    assert "etf:NOT_A_TICKER" in res["text"] and "fred:NOPE" in res["text"]
+    assert res["rows"] == 1, "the one id that resolved is still pickable"
 
 
 @needs_engine
-def test_clicking_a_candidate_re_runs_the_search_through_the_proxy(page):
-    """The candidate buttons must reach `search_fred` with the full path and the
-    table's limit, not search_fred's default of 10."""
-    res = run(page, _deliver(AMBIGUOUS_RESULT) + """
-var b = __get('choices').children[1].children[0];
-b.__fire('click');
+def test_the_page_posts_no_search_at_all(page):
+    """The page used to proxy `search_fred` by name, which is what made it FRED-only.
+    Nothing it does now should reach a search tool -- the model searched before the
+    view opened."""
+    res = run(page, _deliver(OK_RESULT) + """
+__get('filter').value = 'gdp'; __get('filter').__fire('input');
 var calls = __posted.filter(function(m){ return m && m.method === 'tools/call'; });
-__result.calls = calls.length;
+__result.names = calls.map(function(c){ return c.params.name; });
+""")
+    _assert_clean(res)
+    assert res["names"] == [], "filtering is client-side and must post nothing"
+
+
+#: Tick row `i` and give the report a title, which is what Create needs.
+def _pick_and_create(i):
+    return ("""
+var __cb = __get('rows').children[%d].children[0].children[0];
+__cb.checked = true; __cb.__fire('change');
+__get('title').value = 'Probe'; __get('title').__fire('input');
+__get('create').__fire('click');
+var calls = __posted.filter(function(m){ return m && m.method === 'tools/call'; });
 __result.name = calls.length ? calls[0].params.name : null;
 __result.args = calls.length ? calls[0].params.arguments : null;
-__result.sub = __get('sub').textContent;
-""")
+""" % i)
+
+
+# One row at a time rather than both, because the fetch loop chains on each response
+# and the harness has no way to answer an rpc -- so only the FIRST call is observable.
+# Taken one source at a time that is enough, and sharper: each case pins a tool AND an
+# argument name that a hardcoded page would get wrong.
+
+@needs_engine
+def test_create_fetches_a_fred_row_with_the_tool_and_argument_it_names(page):
+    res = run(page, _deliver(OK_RESULT) + _pick_and_create(0))
     _assert_clean(res)
-    assert res["calls"] == 1
-    assert res["name"] == "search_fred"
-    assert res["args"] == {"category": "Production & Business Activity > Housing",
-                           "limit": 100}
-    assert "Searching" in res["sub"]
+    assert res["name"] == "fetch_fred_series"
+    assert res["args"] == {"series_id": "GDP"}
 
 
 @needs_engine
-def test_a_failed_query_offers_the_suggested_series_by_id(page):
-    """`no_match` carries "ICSA — Initial Claims" strings; only the id is a search."""
-    res = run(page, _deliver({
-        "status": "no_match", "total": 0, "limit": 100, "series": [],
-        "detail": "Nothing matched all of 'jobless claims'.",
-        "available": {"series matching SOME of your terms": [
-            "ICSA — Initial Claims",
-            "CCSA — Continued Claims (Insured Unemployment)"]},
-    }) + """
-__get('choices').children[1].children[0].__fire('click');
-var calls = __posted.filter(function(m){ return m && m.method === 'tools/call'; });
-__result.args = calls.length ? calls[0].params.arguments : null;
+def test_create_fetches_an_etf_row_with_the_tool_and_argument_it_names(page):
+    """The discriminating case: a page still hardcoding `fetch_fred_series` and
+    `series_id` -- which is what it did before -- fails exactly here."""
+    res = run(page, _deliver(OK_RESULT) + _pick_and_create(1))
+    _assert_clean(res)
+    assert res["name"] == "fetch_etf_series"
+    assert res["args"] == {"ticker": "SPY"}
+
+
+@needs_engine
+def test_an_etf_row_renders_with_blank_dates_and_its_source(page):
+    """Blank is the correct rendering, not a gap: a fund's range is unknown until its
+    prices are fetched. The Src column is what tells the user why."""
+    res = run(page, _deliver(OK_RESULT) + """
+var tds = __get('rows').children[1].children;
+__result.cells = tds.map(function(c){ return c.textContent; });
 """)
     _assert_clean(res)
-    assert res["args"] == {"query": "ICSA", "limit": 100}, (
-        "the em dash and the title must be stripped; search_fred matches an exact id")
+    cells = res["cells"]
+    assert "SPY" in cells[1] and "etf" in cells[2]
+    assert cells[-1] == "" and cells[-2] == "", "an ETF row has no observation range"
