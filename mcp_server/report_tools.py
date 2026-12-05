@@ -324,10 +324,11 @@ def register(server, picker_uri: str | None = None,
             "to make or save a report whose series the request already fixes. For a "
             "one-off chart use plot_series instead — it needs no report.\n"
             "Fixed means the request names the series, or gives a rule needing no "
-            "judgement ('the 5 most popular housing series'); the path is then "
-            "search_fred, then fetch_fred_series, then this; for tickers it is "
-            "fetch_etf_series, then this, since the request already names them. When "
-            "it asks for a "
+            "judgement ('the 5 most popular housing series'). The path is search, then "
+            "fetch, then this: search_fred then fetch_fred_series for economic series, "
+            "search_etf then fetch_etf_series for funds and tickers. A report may hold "
+            "both — the cache_ids are the same kind of thing whichever tool minted "
+            "them. When it asks for a "
             "report on a topic and leaves the picking to the user ('a report on "
             "housing prices'), call open_create_report_view instead — choosing a few "
             "here puts series on their report they never chose, and that view saves "
@@ -351,8 +352,10 @@ def register(server, picker_uri: str | None = None,
             "it does, ask which one rather than guessing, and pass the chosen "
             "report_id to plot_report.\n"
             "- query: a report_id or any part of a title.\n"
-            "Returns the same fields as list_reports. An empty result is a normal "
-            "answer, not an error."),
+            "Returns the same fields as list_reports. A report may hold series from "
+            "any source — FRED economic series, ETF and fund price histories, or a "
+            "mix — so do not assume the contents from the title. An empty result is a "
+            "normal answer, not an error."),
     )
 
     server.add_tool(
@@ -440,7 +443,7 @@ def register(server, picker_uri: str | None = None,
                 "question asked in words ('what reports do I have?') is list_reports or "
                 "search_reports — metadata only, answered in the reply; a view answers "
                 "nothing until a click. BUILDING a new report is "
-                "open_create_report_view; this one never searches FRED.\n"
+                "open_create_report_view; this one searches nothing.\n"
                 "- No arguments: it returns every report the caller has, owner-scoped "
                 "from the bearer token, and the page filters them IN THE BROWSER by "
                 "title, description, tag, note or series id — no tool filters reports "
