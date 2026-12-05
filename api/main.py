@@ -39,7 +39,6 @@ from apps.agentic.agents.data.series_fetch import fetch_series_into_cache, SERIE
 from apps.agentic.agents.document.document_agent import search_series_rows
 from apps.agentic.core.pricing import estimate_cost
 from apps.core.environment import current_environment, verify_database
-from api.document_router import router as document_router
 from apps.core import identity
 
 #: Secure cookies are dropped by the browser over plain http, which is how this is
@@ -803,7 +802,6 @@ async def fetch_series(req: FetchSeriesPayload):
 
 
 # Mount the document API router
-app.include_router(document_router, prefix="/api")
 
 # Serve static files from the html directory
 html_path = os.path.join(os.path.dirname(__file__), "../html")

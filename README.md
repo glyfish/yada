@@ -46,7 +46,7 @@ receives each request and delegates to specialized sub-agents:
 
 | Delegate | Responsibility |
 | --- | --- |
-| `delegate_to_document_agent` | RAG search over local ChromaDB stores — FRED metadata, ETF/mutual-fund info, GitHub code repos, PDF & research libraries |
+| `delegate_to_document_agent` | RAG search over local ChromaDB stores — FRED metadata, ETF/mutual-fund info, GitHub code repos, research library |
 | `delegate_to_time_series_agent` | Fetch time series from external sources via the MCP server and cache them |
 | `delegate_to_data_info_agent` | Inspect already-cached series and report metadata |
 | `delegate_to_plot_agent` | Build charts, time-series plots, and report plots |
@@ -55,7 +55,7 @@ receives each request and delegates to specialized sub-agents:
 Supporting pieces:
 
 - **LLMs** via LangChain — OpenAI or Anthropic, selectable through env vars.
-- **Vector stores** — ChromaDB collections persisted under `.db/` (FRED, ETF, GitHub, research, PDF).
+- **Vector stores** — ChromaDB collections persisted under `.db/` (FRED, ETF, GitHub, research).
 - **Relational cache** — PostgreSQL (SQLAlchemy + Alembic) holding the time-series cache and saved reports (`public`), the strategy-config registry and promotion log (`trading`), and the run output of each trading mode (`backtest`, `paper`, `live` schemas). One database per environment (`yada` for prod, `yada_dev` for dev), selected by `YADA_ENV`; the API verifies on startup that the database is migrated to the code's head.
 - **MCP** — the agents fetch live data through the [`meida`](https://github.com/glyfish/meida) MCP server (FastMCP, `fred_*` and `etf_*` tools over SSE).
 - **Web UI** — a static frontend in `html/`, served at `/`.
@@ -64,12 +64,11 @@ Supporting pieces:
 ## Repository layout
 
 ```text
-api/                 FastAPI app (api.main:app) and routers
+api/                 FastAPI app (api.main:app)
 apps/agentic/        Agent orchestrator, sub-agents, document loaders, DB cache models
 apps/backtrader/     Backtesting: strategies, indicators, backtest DB, dashboards (moved from navi)
 clients/fred/        FRED category/series data exports
 alembic/             Database migrations
-document_library/    Source documents for the RAG stores
 research_library/
 notebooks/           Jupyter notebooks for data loading and exploration
 html/                Static web UI (served at /)
