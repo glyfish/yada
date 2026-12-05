@@ -55,6 +55,18 @@ def _row(record: dict) -> dict[str, Any]:
         "report_description": record.get("report_description") or "",
         "series_count": len(series),
         "series": [s.get("native_id") or s.get("cache_id", "") for s in series],
+        # Each member's OWN range, beside the report's. The report stores these already
+        # -- `time_series_info` has carried them since 0001 -- and `_row` threw them
+        # away, which left the edit form able to clip a chart with nothing on screen
+        # saying so: narrow From to 2010 and HOUST loses 51 years, NAIL loses nothing,
+        # and the page could not tell you which. `series` stays a list of ids so the
+        # table and the filter are unchanged; this is additive.
+        "series_detail": [{
+            "native_id": s.get("native_id") or s.get("cache_id", ""),
+            "source": s.get("source") or "",
+            "observation_start": str(s.get("observation_start") or ""),
+            "observation_end": str(s.get("observation_end") or ""),
+        } for s in series],
         "time_range_from": str(record.get("time_range_from") or ""),
         "time_range_to": (str(record["time_range_to"])
                           if record.get("time_range_to") else None),

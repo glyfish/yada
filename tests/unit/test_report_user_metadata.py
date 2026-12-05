@@ -134,9 +134,15 @@ def probe_report():
     caller = identity.Caller(user_id=OWNER, name="test")
     with identity.scoped(caller):
         existing = ReportCache._list_reports_sync(owner=OWNER)
-        pool = [e["cache_id"] for r in existing for e in r["time_series_info"]]
+        # FRED series specifically, not whatever the pool happens to start with. This
+        # test asserts the derived catalogue keeps its `fred` key, so a pool that
+        # begins with ETF rows builds a probe with an `etf` key and fails for a reason
+        # that has nothing to do with what is being tested. It passed for months only
+        # because every cached series was FRED; the first ETF report broke it.
+        pool = [e["cache_id"] for r in existing for e in r["time_series_info"]
+                if (e.get("source") or "") == "fred"]
         if len(pool) < 3:
-            pytest.skip("needs three cached series in this environment")
+            pytest.skip("needs three cached FRED series in this environment")
         created = asyncio.run(S.server.call_tool("create_report", {
             "report_title": "ZZ carry-forward probe", "cache_ids": pool[:2],
             "tags": ["energy", "macro"], "note": "Watch the spread."}))

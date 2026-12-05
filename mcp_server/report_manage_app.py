@@ -254,6 +254,7 @@ HTML = r"""<!doctype html>
 
     <div id="form" class="hide" style="margin-top:8px">
       <div class="sub" id="editing"></div>
+      <div class="sub" id="coverage"></div>
       <div class="grid" style="margin-top:4px">
         <div class="field"><label for="title">Report title</label>
           <input id="title" type="text" placeholder="e.g. Commodity Prices"></div>
@@ -589,6 +590,38 @@ function loadForm(r, draft){
           : (f.key === 'tags' ? (r[f.key] || []).join(', ') : r[f.key]);
     $(f.id).value = v == null ? '' : v;
   });
+  showCoverage(r);
+}
+
+// What each member actually covers, and the window they share.
+//
+// Without this the From/To fields are typed blind: narrowing a housing report to 2010
+// drops 51 years of HOUST and nothing of NAIL, and the page could not say which. The
+// report has carried these dates since it was written -- `time_series_info` holds each
+// member's own range -- they were simply never sent to the view.
+//
+// It REPORTS and does not refuse. A report whose members barely overlap is sometimes
+// exactly what was wanted: two regimes side by side, or a series and its replacement.
+// The owner's call is that the user evaluates this, so the page's job is to make it
+// visible, not to argue.
+function showCoverage(r){
+  var box = $('coverage'), d = (r && r.series_detail) || [];
+  if (!d.length){ box.textContent = ''; return; }
+  var starts = d.map(function(s){ return s.observation_start; }).filter(Boolean);
+  var ends   = d.map(function(s){ return s.observation_end;   }).filter(Boolean);
+  var parts = d.map(function(s){
+    return s.native_id + ' ' + (s.observation_start || '?').slice(0, 4)
+         + '\u2013' + (s.observation_end || '?').slice(0, 4);
+  });
+  var line = parts.join(' \u00b7 ');
+  if (starts.length === d.length && ends.length === d.length && d.length > 1){
+    var from = starts.slice().sort().pop();     // latest start
+    var to   = ends.slice().sort().shift();     // earliest end
+    // An empty intersection is not an error, so it is stated rather than flagged.
+    line += from <= to ? '  \u2014 all overlap ' + from + ' to ' + to
+                       : '  \u2014 no window covers every series';
+  }
+  box.textContent = line;
 }
 
 // What ACTUALLY moved, measured against the row as stored rather than against which
