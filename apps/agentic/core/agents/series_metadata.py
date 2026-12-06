@@ -2,23 +2,19 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-from apps.agentic.core.document_loaders.etf.finance_database_loader import FinanceDatabaseLoader
 from apps.core.environment import db_url
 from lib.logger import get_logger
 
 logger = get_logger("YADA")
 
-# Per cache source: the catalog document store, the metadata key to match a series by,
-# and the catalog fields to lift into the series' metadata. These are the same fields
-# the document-search filter extractors (extract_etf_filters / extract_fred_filters)
-# filter on, so a cached series can be filtered by reusing those extractors.
-_CATALOG = {
-    "etf": {
-        "loader": FinanceDatabaseLoader,
-        "key": "ticker",
-        "fields": ("family", "category_group", "category", "exchange"),
-    },
-}
+# The catalogue fields lifted into a cached series' metadata, per source. These are
+# the fields `metadata_filter` builds WHERE clauses against, so a cached series can be
+# filtered by the same vocabulary a search uses.
+#
+# BOTH sources now read Postgres. ETF went through `FinanceDatabaseLoader.vectorstore`
+# until the `security` table landed -- a 1.3 GB Chroma store answering an exact-ticker
+# lookup through a vector index, for rows that measure 39 MB as relations.
+_ETF_FIELDS = ("family", "category_group", "category", "exchange")
 
 #: FRED is read from Postgres, not from a document store. It used to go through
 #: FREDChromaDocumentLoader, which is built from the YAML dump in clients/fred/ --
@@ -59,13 +55,17 @@ def _fred_catalog(series_id: str) -> dict:
     return {f: [str(v)] for f, v in zip(_FRED_FIELDS, row)
             if v not in (None, "", "N/A")}
 
-_loaders: dict = {}
-
-
-def _loader(source: str):
-    if source not in _loaders:
-        _loaders[source] = _CATALOG[source]["loader"]()
-    return _loaders[source]
+def _etf_catalog(symbol: str) -> dict:
+    """The fund's own row. A primary-key lookup, where this was a vector-store scan."""
+    with _fred_engine().connect() as conn:
+        row = conn.execute(sa.text("""
+            SELECT family, category_group, category, exchange
+              FROM security
+             WHERE asset_class = 'etf' AND symbol = :sym"""), {"sym": symbol}).fetchone()
+    if row is None:
+        return {}
+    return {f: [str(v)] for f, v in zip(_ETF_FIELDS, row)
+            if v not in (None, "", "N/A")}
 
 
 def catalog_metadata(source: str, native_id: str) -> dict:
@@ -87,24 +87,21 @@ def catalog_metadata(source: str, native_id: str) -> dict:
             return {}
         return {"fred": fields} if fields else {}
 
-    spec = _CATALOG.get(source)
-    if spec is None:
+    if source != "etf":
         return {}
     try:
-        got = _loader(source).vectorstore.get(where={spec["key"]: {"$eq": native_id}})
+        fields = _etf_catalog(native_id)
     except Exception as exc:
-        logger.warning(f"catalog_metadata: lookup failed for {source}:{native_id}: {exc}")
+        logger.warning(f"catalog_metadata: ETF lookup failed for {native_id}: {exc}")
         return {}
-    metas = got.get("metadatas") or []
-    if not metas:
-        return {}
-    m = metas[0] or {}
-    fields = {}
-    for f in spec["fields"]:
-        v = m.get(f)
-        if v not in (None, "", "N/A"):
-            fields[f] = [str(v)]
-    return {source: fields} if fields else {}
+    if not fields:
+        # COUNTED, not silent. This function returns {} on every failure by design, so a
+        # dead store and a ticker the catalogue has never heard of are indistinguishable
+        # to the caller -- the exact shape that hid FRED's 15% enrichment rate for
+        # months. A miss is legitimate (the catalogue ships 32,270 funds and the provider
+        # prices more than that), but it should be visible when it becomes common.
+        logger.info(f"catalog_metadata: no catalogue row for etf:{native_id}")
+    return {"etf": fields} if fields else {}
 
 
 def merge_source_metadata(dicts: list[dict]) -> dict:

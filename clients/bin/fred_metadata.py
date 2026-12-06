@@ -7,7 +7,8 @@ had none: the 424,634 series now in `yada_dev` were fetched by a throwaway scrip
 longer exists, so nothing in the repository recorded how the rows got there. A documented
 procedure whose steps nobody can invoke is not reproducible.
 
-This replaces `clients/bin/fred.py`, which loads the superseded YAML export into Chroma.
+This replaced `clients/bin/fred.py`, which loaded the superseded YAML export into
+Chroma; that script and its loader were deleted once the Chroma store had no readers.
 That one still runs and is still wired to three agents; see
 `sefer/planning/yada-todo.md` section 5 for the cutover.
 

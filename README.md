@@ -182,10 +182,9 @@ the meida MCP server — which wraps `navi`'s `FredClient` → the FRED API — 
    `fred_category_series` tool to pull the series metadata, then writes `series/<name>.yaml` (driven
    by `meida/notebooks/fred/series/series_info.ipynb`).
 
-Both stages rate-limit at ~2 s/call to stay polite to the FRED API. Once the exports are in place,
-load them into the FRED Chroma collection with [`clients/bin/fred.py`](clients/bin/fred.py):
+Both stages rate-limit at ~2 s/call to stay polite to the FRED API.
 
-```bash
-python clients/bin/fred.py                                     # ingest every export
-python clients/bin/fred.py --filename fred_finance_32991.yaml  # ingest a single export
-```
+**This export is superseded.** The catalogue now lives in Postgres and is collected
+directly from the FRED API by [`clients/bin/fred_metadata.py`](clients/bin/fred_metadata.py);
+the YAML exports and the Chroma collection they fed are no longer read by anything.
+The description above is kept because it documents how the superseded data was produced.
