@@ -17,7 +17,7 @@ logger = get_logger("YADA")
 _ETF_FIELDS = ("family", "category_group", "category", "exchange")
 
 #: FRED is read from Postgres, not from a document store. It used to go through
-#: FREDChromaDocumentLoader, which is built from the YAML dump in clients/fred/ --
+#: FREDChromaDocumentLoader, which was built from the YAML dump in clients/fred/ --
 #: meida's superseded catalogue, which deliberately skipped States, Federal Reserve
 #: Districts and Freddie Mac Regions. Measured over a 120-series sample before this
 #: changed: 42% of non-regional series enriched, 0% of regional ones, 15% overall. The

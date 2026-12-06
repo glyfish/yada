@@ -14,8 +14,8 @@ run that fetches 60% of the catalogue says so in a query.
 
 Two things follow from that and are deliberate:
 
-- **Nothing here deletes.** `build()` in `fred_catalogue` truncates and rewrites, which
-  is safe when the source is a local file read in one pass. Here the source is 1,100-odd
+- **Nothing here deletes.** Truncate-and-rewrite is safe when the source is a single
+  static table read in one pass -- `etf_catalogue` does exactly that. Here the source is 1,100-odd
   paced HTTP requests over about fifteen minutes, any of which can fail. Upsert means a
   partial run leaves the catalogue larger and more correct than it was, never emptier.
   Pruning series FRED has genuinely dropped is a separate pass that must read a

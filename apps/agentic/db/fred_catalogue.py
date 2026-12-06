@@ -1,12 +1,14 @@
 """
-Build the FRED series catalogue in Postgres from the source YAML.
+The two derived columns of the FRED series catalogue, and the shared engine.
 
-Reads `clients/fred/{categories,series}/*.yaml` -- the same files the Chroma loader
-reads -- and writes `fred_series`, `fred_category`, `fred_series_category` and
-`fred_frequency_class`. It deliberately does **not** read the Chroma store: Postgres
-replaces it, and a loader that depended on it would have to be rewritten the day it goes.
+This module used to *build* the catalogue, reading the YAML export under `clients/fred/`
+and writing `fred_series` and its companions in one pass. Collection now runs against
+the FRED API in `fred_discovery.py` (driven by `clients/bin/fred_metadata.py`), so the
+readers and `build()` are gone and what remains is the part that had no other home: the
+derivations `fred_discovery` calls on every series it writes, plus `_engine`, which the
+collection scripts and `fred_subcategory` share.
 
-Two columns are derived here because neither can be reconstructed by a query:
+Neither column can be reconstructed by a query, which is why they are computed on write:
 
 ``frequency_class``
     The source spells 41 variants of about eight frequencies. Filtering on the raw
@@ -36,17 +38,14 @@ definition it applied instead of hiding it behind a boolean.
 from __future__ import annotations
 
 import math
-import os
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
-from typing import Any, Iterator
+from typing import Any
 
-import yaml
-from sqlalchemy import MetaData, Table, create_engine, delete
+from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
-from apps.agentic.core.constants import FRED_LOCAL_PATH
 from apps.core.environment import db_url as environment_db_url
 from lib.logger import get_logger
 
@@ -127,56 +126,6 @@ def _int(value: Any) -> int | None:
         return None
 
 
-def source_files() -> list[str]:
-    """Every category file that has a matching series file."""
-    categories = os.path.join(FRED_LOCAL_PATH, "categories")
-    series = os.path.join(FRED_LOCAL_PATH, "series")
-    if not os.path.isdir(categories):
-        return []
-    return sorted(
-        name for name in os.listdir(categories)
-        if name.endswith((".yaml", ".yml"))
-        and os.path.isfile(os.path.join(series, name))
-    )
-
-
-def _load_yaml(path: str) -> list[dict]:
-    with open(path, encoding="utf-8", errors="ignore") as handle:
-        parsed = yaml.safe_load(handle) or []
-    if not isinstance(parsed, list):
-        parsed = [parsed]
-    return [item for item in parsed if isinstance(item, dict)]
-
-
-def iter_source() -> Iterator[tuple[dict, dict]]:
-    """
-    Yield (series, category) for every series in every file.
-
-    A series is yielded once per category it belongs to -- that is the source's shape,
-    and collapsing it is this module's job, not the reader's.
-    """
-    for name in source_files():
-        categories = _load_yaml(os.path.join(FRED_LOCAL_PATH, "categories", name))
-        groups = _load_yaml(os.path.join(FRED_LOCAL_PATH, "series", name))
-
-        by_leaf = {c.get("leaf_id"): c for c in categories if c.get("leaf_id") is not None}
-
-        for group in groups:
-            category_id = group.get("category_id")
-            matched = by_leaf.get(category_id, {})
-            path = matched.get("path") or []
-            category = {
-                "category_id": _int(category_id),
-                "category_name": group.get("category_name") or matched.get("leaf_name"),
-                "category_path": " > ".join(
-                    p.get("name", "") if isinstance(p, dict) else str(p) for p in path
-                ).strip() or None,
-            }
-            for series in group.get("seriess") or []:
-                if isinstance(series, dict) and series.get("id"):
-                    yield series, category
-
-
 def _percentile(values: list[date], fraction: float) -> date | None:
     """
     Nearest-rank percentile: the smallest value at or above `fraction` of the data.
@@ -223,98 +172,5 @@ def currency_cutoffs(series: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
-def read_source() -> tuple[dict[str, dict], dict[int, dict], set[tuple[str, int]]]:
-    """Parse the YAML into (series by id, categories by id, memberships)."""
-    series: dict[str, dict] = {}
-    categories: dict[int, dict] = {}
-    memberships: set[tuple[str, int]] = set()
-
-    for raw, category in iter_source():
-        series_id = str(raw["id"])
-        if series_id not in series:
-            frequency = raw.get("frequency")
-            series[series_id] = {
-                "series_id": series_id,
-                "series_title": raw.get("title") or "Unknown Series",
-                "units": raw.get("units"),
-                "frequency": frequency,
-                "frequency_class": frequency_class(frequency),
-                "seasonal_adjustment": raw.get("seasonal_adjustment"),
-                "observation_start": _date(raw.get("observation_start")),
-                "observation_end": _date(raw.get("observation_end")),
-                "last_updated": _timestamp(raw.get("last_updated")),
-                "popularity": _int(raw.get("popularity")),
-                "currently_relevant": False,
-            }
-        category_id = category["category_id"]
-        if category_id is not None:
-            if category_id not in categories and category.get("category_name"):
-                categories[category_id] = category
-            if category_id in categories:
-                memberships.add((series_id, category_id))
-
-    return series, categories, memberships
-
-
 def _engine(url: str | None = None) -> Engine:
     return create_engine(url or environment_db_url(), pool_pre_ping=True)
-
-
-def build(url: str | None = None) -> dict[str, int]:
-    """
-    Rebuild the catalogue from the source YAML. One transaction, replacing everything.
-
-    Atomic for the same reason `Vocabulary.replace_store` is: a half-written catalogue
-    resolves some values and not others, which is the silent partial failure this whole
-    design exists to remove.
-    """
-    series, categories, memberships = read_source()
-    classes = currency_cutoffs(series)
-
-    for row in series.values():
-        cutoff = classes[row["frequency_class"]]["currency_cutoff"]
-        row["currently_relevant"] = bool(
-            cutoff and row["observation_end"] and row["observation_end"] >= cutoff
-        )
-
-    engine = _engine(url)
-    metadata = MetaData()
-    metadata.reflect(bind=engine, only=[
-        "fred_series", "fred_category", "fred_series_category", "fred_frequency_class"])
-    t_series = metadata.tables["fred_series"]
-    t_category = metadata.tables["fred_category"]
-    t_member = metadata.tables["fred_series_category"]
-    t_class = metadata.tables["fred_frequency_class"]
-
-    with engine.begin() as conn:
-        # Membership first: it references both of the others.
-        conn.execute(delete(t_member))
-        conn.execute(delete(t_series))
-        conn.execute(delete(t_category))
-        conn.execute(delete(t_class))
-
-        if categories:
-            conn.execute(t_category.insert(), list(categories.values()))
-        if series:
-            rows = list(series.values())
-            for start in range(0, len(rows), 5_000):
-                conn.execute(t_series.insert(), rows[start:start + 5_000])
-        if memberships:
-            pairs = [{"series_id": s, "category_id": c} for s, c in sorted(memberships)]
-            for start in range(0, len(pairs), 5_000):
-                conn.execute(t_member.insert(), pairs[start:start + 5_000])
-        if classes:
-            conn.execute(t_class.insert(), list(classes.values()))
-
-    current = sum(1 for r in series.values() if r["currently_relevant"])
-    logger.info(
-        f"FRED catalogue: {len(series):,} series, {len(categories):,} categories, "
-        f"{len(memberships):,} memberships, {current:,} currently relevant "
-        f"({100 * current / max(1, len(series)):.1f}%)"
-    )
-    return {
-        "series": len(series),
-        "categories": len(categories),
-        "memberships": len(memberships),
-        "currently_relevant": current,
-    }

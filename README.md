@@ -66,7 +66,7 @@ Supporting pieces:
 api/                 FastAPI app (api.main:app)
 apps/agentic/        Agent orchestrator, sub-agents, document loaders, DB cache models
 apps/backtrader/     Backtesting: strategies, indicators, backtest DB, dashboards (moved from navi)
-clients/fred/        FRED category/series data exports
+clients/bin/         Collection scripts: FRED catalogue + subcategories, ETF catalogue
 alembic/             Database migrations
 research_library/
 notebooks/           Jupyter notebooks for data loading and exploration
@@ -156,35 +156,31 @@ meida's `.env` as `ETF_DATA_API_KEY`.
 
 ## Notebooks
 
-`notebooks/` contains Jupyter notebooks for loading the document stores (e.g.
-`notebooks/documents/etf_document_loader.ipynb`) and exploring data. They import the same
-`apps.agentic` and `navi` code as the application, so the editable `navi` install must be in place.
+`notebooks/` contains Jupyter notebooks that drive the collection scripts (e.g.
+`notebooks/data/fred/fred_meta_data.ipynb`), exercise the MCP tools, and explore data. They
+import the same `apps.agentic` and `navi` code as the application, so the editable `navi`
+install must be in place.
 
 ## FRED metadata store
 
-The FRED document store is built from YAML exports under `clients/fred/`:
+The FRED catalogue lives in **Postgres**, collected directly from the FRED API by two
+companion scripts under `clients/bin/`. Both are idempotent: a second run makes no
+requests and changes no rows, so an interrupted collection is resumed by invoking the
+same subcommand again.
 
-- `categories/<name>.yaml` — leaf FRED categories, each with its full path (breadcrumb) from the
-  root category.
-- `series/<name>.yaml` — the series metadata (id, title, observation range, frequency, units,
-  notes) for every series in each leaf category.
+| Script | Builds | Driver notebook |
+| --- | --- | --- |
+| [`clients/bin/fred_metadata.py`](clients/bin/fred_metadata.py) | FRED's own category tree and every series in it (`walk`, then `fetch`) | `notebooks/data/fred/fred_meta_data.ipynb` |
+| [`clients/bin/fred_subcategories.py`](clients/bin/fred_subcategories.py) | The browsable subcategory levels FRED does not publish, derived and named by an LLM | `notebooks/data/fred/fred_subcategories.ipynb` |
 
-These files are **not** generated in `yada`, and they are **not committed** (the directory is
-gitignored) — they are produced offline in the [`meida`](https://github.com/glyfish/meida) repo
-and copied in. The exporter (`meida/notebooks/fred/utils.py`) crawls the FRED category tree through
-the meida MCP server — which wraps `navi`'s `FredClient` → the FRED API — in two stages:
+Three distinct layers come out of that, and conflating them misleads: FRED's **categories**
+(what the API returns), the **derived subcategories** (`fred_subcategory`, built here because
+FRED has no such level), and the **series** themselves. Each script's module docstring
+documents its subcommands and the invariants `status` checks.
 
-1. **`find_leaf_categories()`** — breadth-first walks the category tree via the
-   `fred_category_children` tool, recording every leaf category and its breadcrumb path, then writes
-   `categories/<name>.yaml`. One driver notebook per top-level category lives under
-   `meida/notebooks/fred/categories/` (`finance.ipynb`, `population.ipynb`, `international.ipynb`, …).
-2. **`export_finance_category_series()`** — reads a categories file and, for each leaf, calls the
-   `fred_category_series` tool to pull the series metadata, then writes `series/<name>.yaml` (driven
-   by `meida/notebooks/fred/series/series_info.ipynb`).
+The MCP tools read these tables — `search_fred` and the series picker query Postgres, not a
+vector store.
 
-Both stages rate-limit at ~2 s/call to stay polite to the FRED API.
-
-**This export is superseded.** The catalogue now lives in Postgres and is collected
-directly from the FRED API by [`clients/bin/fred_metadata.py`](clients/bin/fred_metadata.py);
-the YAML exports and the Chroma collection they fed are no longer read by anything.
-The description above is kept because it documents how the superseded data was produced.
+> **Superseded:** the catalogue used to be YAML exports under `clients/fred/` (produced
+> offline in [`meida`](https://github.com/glyfish/meida) and copied in) loaded into a Chroma
+> collection. Nothing reads either one now; the directory is gitignored and can be deleted.

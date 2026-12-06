@@ -37,9 +37,6 @@ RESEARCH_LIBRARY_LOCAL_PATH = str(_ROOT / "research_library")
 RESEARCH_DOCUMENTS_METADATA_FILE = os.path.join(RESEARCH_LIBRARY_LOCAL_PATH, "research_documents.yml")
 
 # FRED API metadata
-FRED_DB_NAME = "fred"
-FRED_COLLECTION_NAME = "fred"
-FRED_LOCAL_PATH = str(_ROOT / "clients" / "fred")
 
 # ETF document store constants
 ETF_DB_NAME = "etf"

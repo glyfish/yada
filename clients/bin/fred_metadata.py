@@ -8,9 +8,8 @@ longer exists, so nothing in the repository recorded how the rows got there. A d
 procedure whose steps nobody can invoke is not reproducible.
 
 This replaced `clients/bin/fred.py`, which loaded the superseded YAML export into
-Chroma; that script and its loader were deleted once the Chroma store had no readers.
-That one still runs and is still wired to three agents; see
-`sefer/planning/yada-todo.md` section 5 for the cutover.
+Chroma; that script, its loader and the Chroma collection were all deleted once nothing
+read them.
 
 **Every subcommand is idempotent.** Run any of them twice and the second run makes no
 requests and changes no rows:

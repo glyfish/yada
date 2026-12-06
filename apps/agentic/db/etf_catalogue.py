@@ -4,10 +4,9 @@ Build the ETF catalogue in Postgres from the `financedatabase` package.
 Replaces the Chroma `.db/etf` collection, which costs 1.3 GB for rows that measure 39 MB
 as relations, and which answers an exact-ticker lookup through a vectorstore `get()`.
 
-One pass, one transaction, delete-then-insert -- the same shape as
-`fred_catalogue.build()`. That is correct here for the reason it is correct there: the
-source is a single static table read in full, so a partial load has no meaning. It is
-*not* the pattern `fred_discovery.py` uses, and the difference is worth keeping straight:
+One pass, one transaction, delete-then-insert. That is correct here because the source is
+a single static table read in full, so a partial load has no meaning. It is *not* the
+pattern `fred_discovery.py` uses, and the difference is worth keeping straight:
 a paced crawl over 1,100 HTTP requests must never delete, because an interrupted run has
 to leave the catalogue larger rather than emptier. Nothing here is paced and nothing here
 can be interrupted halfway through a source.
