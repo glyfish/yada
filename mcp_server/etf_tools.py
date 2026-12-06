@@ -414,8 +414,19 @@ def register(server) -> None:
             "Cross-listings of one fund collapse into a single row, with the other "
             "tickers under other_symbols. Results are ordered by venue (US first), then "
             "primary-over-cross listing, then ticker shape, then text relevance — NOT by "
-            "size, assets or popularity, none of which this catalogue holds. Use "
-            "search_fred instead for economic statistics; this covers traded funds only."),
+            "size, assets or popularity.\n"
+            "**This catalogue holds no size, assets, age, expense ratio or liquidity, "
+            "so state none of them.** Saying one fund is the largest, oldest or most "
+            "liquid of a result set is recall, not retrieval, and it reads as "
+            "retrieval — measured: a gold-miner search came back with 'GDX is the "
+            "largest/most established (oldest, most liquid)', none of which any field "
+            "here carries. It is the most dangerous shape on this tool because it is "
+            "the claim a reader picks a fund on, it is right often enough to be "
+            "trusted, and nothing in the reply marks it as unsourced. Report what the "
+            "rows say — issuer, venue, how many listings, whether delisted — and say "
+            "plainly that size and liquidity are not in this catalogue.\n"
+            "Use search_fred instead for economic statistics; this covers traded funds "
+            "only."),
     )
 
     server.add_tool(
