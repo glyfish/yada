@@ -1,14 +1,18 @@
 """A malformed report_id is a miss, not a crash.
 
 `uuid.UUID("GDP Overview")` raises ValueError, and the parse sat inline in three
-ReportCache methods. LangGraph's default tool-error handler re-raises anything that is
-not a ToolInvocationError, so "delete the GDP Overview report" ended the chat turn --
-and both tools' descriptions positively invite a title. On the HTTP side the same parse
-turned GET /api/reports/<title> into a 500 instead of a 404.
+ReportCache methods, so a title where an id belonged crashed rather than missing.
 
-A malformed id matches no row, which is the same answer this store already gives for a
-report owned by someone else. These pin that, and the tools' replies, which must name
-the next step rather than claim no such report exists.
+The two callers that made that reachable are gone. The LangGraph tools raised through
+LangGraph's default error handler and ended the chat turn; `GET /api/reports/<title>`
+turned the same parse into a 500 instead of a 404. Both were deleted with the legacy
+stack, and the tests that pinned their replies went with them -- they asserted a title
+is REFUSED with "is not a report_id", which is the opposite of what the MCP tools do:
+`resolve_report_or_raise` accepts a title deliberately and resolves it.
+
+The store-level guard still matters and is what remains here. A malformed id must
+match no row -- the same answer this store gives for a report owned by someone else --
+because every resolver above it depends on a miss being a miss.
 """
 import pytest
 
@@ -32,18 +36,3 @@ def test_the_store_never_raises_on_one(bad):
     """No database needed: the guard returns before the engine is touched."""
     assert ReportCache._get_by_report_id_sync(bad) is None
     assert ReportCache._delete_report_sync(bad) is False
-
-
-@pytest.mark.parametrize("tool_name, must_mention", [
-    ("delete_time_series_report", "list_time_series_reports"),
-    ("get_time_series_report", "list_time_series_reports"),
-])
-def test_the_chat_tools_answer_a_title_with_the_next_step(tool_name, must_mention):
-    from apps.agentic.agents.plots.time_series_report_agent import TimeSeriesReportAgent
-
-    tool = getattr(TimeSeriesReportAgent, tool_name)
-    reply = tool.invoke({"report_id": "GDP Overview"})
-    assert "is not a report_id" in reply
-    assert must_mention in reply
-    # Not "no such report" -- the report may well exist under that title.
-    assert "No report found" not in reply

@@ -66,7 +66,8 @@ async def test_owner_reaches_a_sync_tool_invoked_as_langchain_invokes_it():
 
 @pytest.mark.asyncio
 async def test_owner_is_visible_inside_a_wrapped_async_generator():
-    """The shape api/main.py uses for the two streaming endpoints."""
+    """The shape the deleted streaming endpoints used; kept because any async
+    generator that yields across a scope has it."""
     async def agent_work():
         for _ in range(3):
             await asyncio.sleep(0)

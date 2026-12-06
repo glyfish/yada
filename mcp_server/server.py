@@ -62,7 +62,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # Load .env before any app imports: the agent tree builds LLM clients at import
-# time and needs provider/API-key env vars already set. (Same ordering as api/main.py.)
+# time and needs provider/API-key env vars already set.
 load_dotenv(ROOT / ".env")
 
 # The checkpointer defaults to "./.langgraph/state.sqlite", i.e. relative to the
@@ -208,9 +208,17 @@ def _bind(uri: str) -> dict:
 # `server` is constructed AFTER the tool definitions below: MCPServer collects an
 # extension's tools at construction, so decorators that run later are invisible to it.
 
-#: The plotting code writes the PNG under html/plots/ but hands back a URL-shaped
-#: "./plots/<name>.png" for the static mount in api/main.py. Only the <img src>
-#: escapes render_report_plot, so recover the name and resolve it on disk.
+#: The plotting code writes the PNG under html/plots/ and hands back a URL-shaped
+#: "./plots/<name>.png". That URL is now VESTIGIAL -- it addressed a static mount in
+#: api/main.py, which was deleted with the legacy stack, and nothing serves that path
+#: any more. Only the <img src> escapes render_report_plot, so the name is recovered
+#: from it and resolved on disk.
+#:
+#: `html/` is otherwise gone; this directory stays because apps/plots/*.py hardcode
+#: './html/plots' as the savefig target at seven call sites. It is gitignored, so it
+#: survives in the working tree but is not in the repository -- a fresh clone creates
+#: it on the first plot only because matplotlib's savefig does, not because anything
+#: here does. Moving the path out of html/ is the tidy-up this is waiting for.
 PLOT_DIR = ROOT / "html" / "plots"
 _IMG_SRC = re.compile(r'<img src="([^"]+)"')
 
@@ -275,6 +283,33 @@ def _as_image(path: Path) -> ImageContent:
     data = base64.b64encode(path.read_bytes()).decode()
     logger.info(f"returning {path.name} ({path.stat().st_size} bytes)")
     return ImageContent(type="image", data=data, mime_type="image/png")
+
+
+def _content_to_text(content) -> str:
+    """Flatten a message's content to plain text.
+
+    LangChain content is sometimes a LIST of blocks (Anthropic format, e.g.
+    `[{"type": "text", "text": "..."}]`) rather than a string. `str()` on that yields
+    the list's repr, so the HTML the plot agent returns never matches `_split_html`'s
+    `<img>` pattern and a Python literal leaks into the tool's text.
+
+    Moved here from the orchestrator when that was deleted. It is the one piece of that
+    module the MCP surface needed: `plot` reads the agent's last message directly, and
+    did so with a bare `str()` until this arrived.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for chunk in content:
+            if isinstance(chunk, dict):
+                text = chunk.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+                    continue
+            parts.append(str(chunk))
+        return "\n".join(parts)
+    return str(content)
 
 
 def _split_html(output: str) -> tuple[str, list[Path]]:
@@ -365,7 +400,7 @@ async def plot(request: str) -> list[TextContent | ImageContent]:
         logger.warning(f"plot({request!r}) failed: {exc}")
         return [TextContent(type="text", text=f"Could not create the plot: {exc}")]
 
-    output = str(result["messages"][-1].content)
+    output = _content_to_text(result["messages"][-1].content)
     text, files = _split_html(output)
 
     if not files:
