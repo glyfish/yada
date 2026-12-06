@@ -264,10 +264,31 @@ def _series_key_text(key: list[dict]) -> str:
         # the way markdown escapes it; `plot_app.py` splits on unescaped pipes only.
         return str(value or "").replace("|", r"\|")
 
+    def _val(row, field) -> str:
+        """`14.8 (2020-04)` — the value, and the month it occurred.
+
+        Month rather than the full date to keep four numeric columns inside a line:
+        "April 2020" is the resolution anyone asks a chart for, and the clipped day is
+        not a number anyone quotes. Empty when the series carried no bounds, which is
+        how a caller that predates them still renders.
+        """
+        v = row.get(field)
+        if v in (None, ""):
+            return ""
+        when = str(row.get(f"{field}_date") or "")[:7]
+        return f"{v} ({when})" if when else str(v)
+
     twin = any(row.get("axis") for row in key)
-    header = ["ID", "Units"] + (["Axis"] if twin else []) + ["Series"]
+    # Only when something has them: a chart whose series all failed to load should not
+    # grow four empty columns.
+    bounds = any(row.get("first") not in (None, "") for row in key)
+    bound_cols = ["First", "Last", "Low", "High"] if bounds else []
+    header = (["ID", "Units"] + (["Axis"] if twin else [])
+              + bound_cols + ["Series"])
     rows = [[_cell(row.get("native_id")), _cell(row.get("units"))]
             + ([_cell(row.get("axis"))] if twin else [])
+            + ([_cell(_val(row, f)) for f in ("first", "last", "low", "high")]
+               if bounds else [])
             + [_cell(row.get("title"))]
             for row in key]
     # Pad every column but the last; padding an unbounded title buys nothing.
@@ -364,8 +385,12 @@ def _initialize() -> None:
 #: is not reading the axes, it is recalling the series and using the chart as the
 #: pretext. Unconditional, unlike the NOT REFRESHED line, because the risk is present
 #: on every chart and is worst exactly where the recall happens to be right.
-NOTE = ("No observation values are in this reply. Describe the chart's shape and name "
-        "no figures — not from the axes, not from memory.")
+NOTE = (
+    "The key table gives each series' first, last, low and high with the month each "
+    "occurred, taken from the data that was plotted. **Cite those; state no other "
+    "figure** — not read off the axes, not recalled from memory. No observations are "
+    "in this reply, so any number not in the table above is an estimate however "
+    "confident it sounds.")
 
 _plot_agent = None
 
@@ -440,12 +465,11 @@ async def plot(request: str) -> list[TextContent | ImageContent]:
         "always the stored ones. Plot type and axis scale are chosen automatically "
         "from the series count and their units. Use this whenever the user asks to "
         "see, plot, chart or visualise a report they have already created.\n"
-        "**State no observation value, from any source.** Describe the shape — rising, "
-        "a dip, a spike, a level change, and when — and name no figure: not a peak, a "
-        "trough, a latest value, a total, nor a percentage change. This covers values "
-        "RECALLED FROM TRAINING as much as values read off the axes. No tool here "
-        "returns observations, so a recalled or misread number reaches the user as "
-        "fact with nothing able to contradict it.\n"
+        "**Quote figures only from the key table in the reply.** It carries each "
+        "series' first, last, low and high with the month each occurred, computed from "
+        "the data actually drawn, so it cannot disagree with the image. Any other "
+        "number is an estimate, whether read off the axes or recalled from memory, and "
+        "no tool here returns observations so nothing downstream can catch it.\n"
         "A `NOT REFRESHED:` line in the reply means those series are drawn from stored "
         "snapshots of unknown age because the data server could not be reached. Say so "
         "when reporting the chart; do not present it as current."

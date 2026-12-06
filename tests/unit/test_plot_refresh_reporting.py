@@ -166,3 +166,94 @@ async def test_render_report_plot_passes_it_through(rendered, monkeypatch):
 
     assert result["not_refreshed"] == ["DCOILWTICO"]
     assert result["report_title"] == "Crude Oil Prices"
+
+
+# --- The key table's value bounds -------------------------------------------------
+#
+# Added 2026-12-06 after the no-values rule failed twice. Prohibition alone left the
+# model with no truthful way to answer "how high did it get", so it estimated off the
+# gridlines -- '~10.8%', 'nearly 15%' -- which reads as quoted fact. These four numbers
+# per series close that gap without handing over the observations: a curve still cannot
+# be paraphrased or interpolated from them.
+
+from mcp_server.server import _series_key_text
+
+
+async def test_bounds_come_from_the_plotted_data(rendered, monkeypatch):
+    """First/last/low/high with the date each occurred."""
+    async def fresh(source, native_id):
+        return {"cache_id": "x"}
+    monkeypatch.setattr(plot_agent, "fetch_series_into_cache", fresh)
+    monkeypatch.setattr(
+        plot_agent, "_load_series_by_cache_id",
+        lambda cache_id, date_from, date_to: (
+            [datetime(2020, 1, 1), datetime(2020, 4, 1), datetime(2020, 7, 1)],
+            [3.6, 14.8, 11.1],
+        ))
+
+    row = (await plot_agent.render_series_plot([_entry("UNRATE")], "U"))["key"][0]
+
+    assert (row["first"], row["first_date"]) == ("3.6", "2020-01-01")
+    assert (row["last"], row["last_date"]) == ("11.1", "2020-07-01")
+    assert (row["low"], row["low_date"]) == ("3.6", "2020-01-01")
+    assert (row["high"], row["high_date"]) == ("14.8", "2020-04-01")
+
+
+async def test_a_value_is_not_rounded(rendered, monkeypatch):
+    """243.164 must not arrive as 243. Rounding reintroduces the estimation these
+    replace -- the point is that the figure is quotable."""
+    async def fresh(source, native_id):
+        return {"cache_id": "x"}
+    monkeypatch.setattr(plot_agent, "fetch_series_into_cache", fresh)
+    monkeypatch.setattr(
+        plot_agent, "_load_series_by_cache_id",
+        lambda c, f, t: ([datetime(1947, 1, 1), datetime(2026, 7, 1)],
+                         [243.164, 33010.036]))
+
+    row = (await plot_agent.render_series_plot([_entry("GDP")], "G"))["key"][0]
+
+    assert row["first"] == "243.164"
+    assert row["high"] == "33010.036"
+
+
+async def test_bounds_track_the_date_window(rendered, monkeypatch):
+    """The whole reason to compute these from the plotted arrays rather than the cache
+    row: a window that clips the spike must clip it out of `high` too, or the table
+    quotes a peak the chart does not show."""
+    async def fresh(source, native_id):
+        return {"cache_id": "x"}
+    monkeypatch.setattr(plot_agent, "fetch_series_into_cache", fresh)
+    # Stands in for _load_series_by_cache_id having applied date_from/date_to.
+    monkeypatch.setattr(
+        plot_agent, "_load_series_by_cache_id",
+        lambda c, f, t: ([datetime(2021, 1, 1), datetime(2021, 4, 1)], [6.4, 5.9]))
+
+    row = (await plot_agent.render_series_plot(
+        [_entry("UNRATE")], "U", date_from="2021-01-01"))["key"][0]
+
+    assert row["high"] == "6.4"          # not 14.8 -- April 2020 is outside the window
+
+
+def test_the_table_renders_the_columns():
+    key = [{"native_id": "UNRATE", "title": "Unemployment Rate", "units": "%",
+            "axis": "", "first": "3.4", "first_date": "1948-01-01",
+            "last": "4.1", "last_date": "2026-10-01",
+            "low": "2.5", "low_date": "1953-05-01",
+            "high": "14.8", "high_date": "2020-04-01"}]
+
+    text = _series_key_text(key)
+
+    assert "High" in text and "14.8 (2020-04)" in text
+    assert "2.5 (1953-05)" in text
+    # Month, not the full date: four numeric columns have to fit on a line.
+    assert "2020-04-01" not in text
+
+
+def test_a_key_without_bounds_grows_no_columns():
+    """A caller predating the bounds, or a chart whose series all failed to load,
+    renders as it always did rather than with four empty columns."""
+    text = _series_key_text([{"native_id": "GDP", "title": "Gross Domestic Product",
+                              "units": "Bil. of $", "axis": ""}])
+
+    assert "First" not in text and "High" not in text
+    assert "GDP" in text

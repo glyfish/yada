@@ -82,6 +82,51 @@ def _load_series_by_cache_id(
 _CATEGORY_FIELD = {"etf": "category", "fred": "category_name"}
 
 
+def _num(value) -> str:
+    """A float as short as it can be without losing a digit of it.
+
+    Not rounded to a fixed precision: these are quoted back to a user as the series'
+    actual values, and 14.8 rounded to 15 or 243.164 to 243 is the estimation this
+    exists to replace.
+    """
+    text = f"{float(value):.6f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _series_bounds(times, values) -> dict:
+    """First, last, lowest and highest of what was actually PLOTTED, with their dates.
+
+    Computed from the post-filter arrays, not from the cache row, so the numbers agree
+    with the image by construction: a `date_from` that clips the 2020 spike also clips
+    it out of `high`, and a key quoting a peak the chart does not show would be worse
+    than no key at all.
+
+    This exists because the architecture leaves a gap it then punishes. Observations
+    deliberately never enter the conversation, so asked how high unemployment got in
+    2020 a model had no truthful answer available and estimated one off the gridlines
+    -- `~10.8%`, `nearly 15%` -- which reads as a quoted fact. Prohibition alone leaves
+    the need unmet, and an unmet need is pressure to guess. Four numbers per series is
+    not the series: a curve still cannot be paraphrased or interpolated from them, which
+    is the property the rule protects.
+    """
+    if times is None or values is None or len(values) == 0:
+        return {}
+    lo, hi = int(numpy.argmin(values)), int(numpy.argmax(values))
+
+    def _when(i) -> str:
+        try:
+            return times[i].strftime("%Y-%m-%d")
+        except Exception:
+            return str(times[i])[:10]
+
+    return {
+        "first": _num(values[0]), "first_date": _when(0),
+        "last": _num(values[-1]), "last_date": _when(len(values) - 1),
+        "low": _num(values[lo]), "low_date": _when(lo),
+        "high": _num(values[hi]), "high_date": _when(hi),
+    }
+
+
 def _series_category(entry: dict) -> str:
     """A concise category descriptor for a series (ETF category / FRED category_name)."""
     source = str(entry.get("source") or "").strip().lower()
@@ -335,7 +380,8 @@ async def render_series_plot(
         # set only on a twin-axis plot, where which scale a curve reads against is the
         # thing a legend of ids cannot express.
         "key": [{"native_id": s["native_id"], "title": s["title"],
-                 "units": s["units"], "axis": s.get("axis", "")}
+                 "units": s["units"], "axis": s.get("axis", ""),
+                 **_series_bounds(s["time"], s["values"])}
                 for s in series],
     }
 

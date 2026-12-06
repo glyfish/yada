@@ -61,8 +61,12 @@ logger = get_logger("YADA")
 #: is not reading the axes -- the gridlines are 2 apart -- it is recalling the series
 #: and using the chart as the pretext. Unconditional, unlike the NOT REFRESHED line,
 #: because the risk is on every chart and is worst where the recall happens to be right.
-_NO_VALUES_NOTE = ("No observation values are in this reply. Describe the chart's shape "
-                   "and name no figures — not from the axes, not from memory.")
+_NO_VALUES_NOTE = (
+    "The key table gives each series' first, last, low and high with the month each "
+    "occurred, taken from the data that was plotted. **Cite those; state no other "
+    "figure** — not read off the axes, not recalled from memory. No observations are "
+    "in this reply, so any number not in the table above is an estimate however "
+    "confident it sounds.")
 
 #: Guards the one-time registry connect. Several tool calls can arrive concurrently and
 #: `initialize` is not idempotent-safe against itself.
@@ -344,18 +348,17 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
             "in FRED or any traded ticker: `plot` charts whatever it is handed, so if "
             "the data has to come from somewhere it comes from the model, and the chart "
             "will look right and be wrong.\n"
-            "**State no observation value, from any source.** Describe the shape — "
-            "rising, a dip, a spike, a level change, and when — and name no figure: "
-            "not a peak, a trough, a latest value, a total, nor a percentage change. "
-            "This covers values RECALLED FROM TRAINING as much as values read off the "
-            "axes, and recall is the one that looks right: asked for UNRATE, a model "
-            "gave 10.8 / 10.0 / 14.8 for the 1980s, 2008 and 2020 peaks — all exact, "
-            "none from any tool, off a chart whose gridlines are 2 apart. Famous "
-            "series come back right and obscure ones come back wrong, in the same "
-            "confident voice, and nothing in the reply tells them apart. No tool here "
-            "returns observations, so there is nothing downstream to catch it. If a "
-            "number is wanted, say the observations are not available in the "
-            "conversation and offer to narrow the date window so the chart shows it."),
+            "**Quote figures only from the key table in the reply.** It carries each "
+            "series' first, last, low and high with the month each occurred, computed "
+            "from the data actually drawn — so a date window that clips a spike clips "
+            "it from `high` too, and the table can never disagree with the image. Any "
+            "other number is an estimate, whether read off the axes or recalled: asked "
+            "for UNRATE a model offered '~10.8%' and 'nearly 15%' for the 1980s and "
+            "2020 peaks, which reads as quoted fact. Famous series come out close and "
+            "obscure ones come out wrong, in the same voice, and no tool here returns "
+            "observations so nothing downstream can tell them apart. For anything the "
+            "table does not cover, narrow the date window and plot again — the table "
+            "recomputes over the window."),
     )
 
     logger.info("Series tools registered: fetch_fred_series, fetch_etf_series, plot_series")
