@@ -209,18 +209,34 @@ async def render_series_plot(
 
     `refresh=False` skips the per-series re-fetch, for a caller that has just fetched.
 
-    Returns {plot_type, series_count, html}.
+    Returns {plot_type, series_count, html, not_refreshed}, where `not_refreshed` names
+    the series whose refresh did not happen — empty when `refresh=False`, since that
+    caller has just fetched.
     Raises ValueError when no series data can be loaded.
     """
     _apply_plot_style()
     # Refresh each series (re-fetches only past TTL; preserves cache_id). Best-effort:
     # loading below falls back to the persisted snapshot via include_expired.
+    #
+    # Both outcomes are collected, because they were indistinguishable from success
+    # here and that is how a chart of twelve-day-old data came back looking current.
+    # `fetch_series_into_cache` RETURNS None -- it does not raise -- when the source is
+    # unknown or its MCP tool is not in the registry, and the registry lookup precedes
+    # the TTL check inside the caching tool, so a cold registry means the TTL is never
+    # consulted at all. The old code discarded the return value and guarded only the
+    # raise, so that path logged one line in the server and nothing reached the caller.
+    not_refreshed: list[str] = []
     for e in entries if refresh else ():
         src, nid = e.get("source", ""), e.get("native_id", "")
         if src and nid:
             try:
-                await fetch_series_into_cache(src, nid)
+                if await fetch_series_into_cache(src, nid) is None:
+                    not_refreshed.append(nid)
+                    logger.warning(
+                        f"render_series_plot: no refresh for {src}:{nid} — unknown "
+                        f"source, or its fetch tool is not in the registry")
             except Exception as exc:
+                not_refreshed.append(nid)
                 logger.warning(f"render_series_plot: refresh failed for {src}:{nid}: {exc}")
 
     series: list[dict] = []
@@ -307,6 +323,10 @@ async def render_series_plot(
     return {
         "plot_type": plot_type,
         "series_count": len(series),
+        # Which series were drawn from the stored snapshot rather than a verified-fresh
+        # one. A caller that shows a chart without saying so is showing data of unknown
+        # age as though it were current.
+        "not_refreshed": not_refreshed,
         "html": _series_table_html(series) + f'<div class="time-series-plot"><img src="{file}"></div>',
         # The legend key, without the observation arrays. The browser reads the same
         # mapping out of the HTML table above, but only the <img> survives a trip to an

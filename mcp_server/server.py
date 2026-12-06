@@ -84,6 +84,7 @@ from langchain_core.messages import HumanMessage  # noqa: E402
 from langchain_core.runnables import RunnableConfig  # noqa: E402
 
 from apps.agentic.agents.plots.time_series_report_plot_agent import render_report_plot  # noqa: E402
+from apps.agentic.agents.data.series_fetch import SERIES_SOURCE_SPECS  # noqa: E402
 from apps.agentic.core.agents.messages import WorkerState  # noqa: E402
 from apps.agentic.db.report_cache import ReportCache  # noqa: E402
 from apps.agentic.db.series_cache import SeriesCache  # noqa: E402
@@ -94,7 +95,8 @@ from apps.core.identity import current_user_id  # noqa: E402
 from mcp_server.fred_tools import register as register_fred_tools  # noqa: E402
 from mcp_server.etf_tools import register as register_etf_tools  # noqa: E402
 from mcp_server.picker_tools import register as register_picker_tools  # noqa: E402
-from mcp_server.series_tools import register as register_series_tools  # noqa: E402
+from mcp_server.series_tools import (  # noqa: E402
+    _ensure_registry, register as register_series_tools)
 from mcp_server.report_tools import register as register_report_tools  # noqa: E402
 from mcp_server.request_log import install as install_request_log  # noqa: E402
 from mcp_server.plot_app import HTML as PLOT_APP_HTML, app_meta, meta_for
@@ -434,6 +436,22 @@ async def plot(request: str) -> list[TextContent | ImageContent]:
 async def plot_report(report_id_or_title: str) -> list[TextContent | ImageContent]:
     _initialize()
 
+    # Warm the registry before the render's per-series refresh reaches for it.
+    # `render_report_plot` lives in apps/agentic and cannot import this gate, so its
+    # refresh is a no-op unless something else in this process has already connected --
+    # which is how `plot_report` as the first call of a session drew a chart from
+    # twelve-day-old snapshots and said nothing. `plot_series` has always gated; this
+    # tool never did.
+    #
+    # Best-effort, unlike plot_series, which refuses outright: there the series are
+    # being fetched for the first time and there is nothing to draw without them, while
+    # here a saved report has a stored snapshot that is still worth plotting when meida
+    # is down -- provided the reply says the data was not refreshed, which is what
+    # `not_refreshed` below is for. One dial-out covers both sources: meida is a single
+    # server publishing the fred_* and etf_* tools together.
+    for _source in SERIES_SOURCE_SPECS:
+        await _ensure_registry(_source)
+
     try:
         # The owner comes from the token on THIS message, resolved by the request-log
         # middleware -- never from an argument, which a model could supply. None when
@@ -452,6 +470,16 @@ async def plot_report(report_id_or_title: str) -> list[TextContent | ImageConten
     key = _series_key_text(result.get("key") or [])
     if key:
         summary = f"{summary}\n\n{key}"
+
+    # Say it in the reply, not only in the server log. A chart drawn from a snapshot of
+    # unknown age is indistinguishable from a current one, and the model cannot see the
+    # log line that would have told it otherwise.
+    not_refreshed = result.get("not_refreshed") or []
+    if not_refreshed:
+        summary = (f"{summary}\n\nNOT REFRESHED: {', '.join(not_refreshed)}. The data "
+                   f"server could not be reached, so these are plotted from their "
+                   f"stored snapshots and may be out of date. Say so when reporting "
+                   f"this chart.")
 
     plot_file = _plot_file(result["html"])
     if plot_file is None:
