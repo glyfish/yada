@@ -27,6 +27,16 @@ GITHUB_DB_NAME = "github"
 GITHUB_COLLECTION_NAME = "github-repos"
 GITHUB_LOCAL_PATH = str(_ROOT / ".repos")
 
+# One document per repository, built from the same clones GITHUB_LOCAL_PATH indexes.
+# Separate from `github` because the question is different and so is the arithmetic:
+# `github` holds 415,006 chunks and the retriever examines a fixed 40 of them, so a
+# small repository is invisible to an unscoped search -- the index had 297 chunks
+# naming EC2 and answered "no AWS code in any of your 101 repositories". 103 whole-repo
+# summaries put the same query within reach of the same retriever, and the repo it
+# names is what `search_code`'s `repo` filter then needs.
+REPO_SUMMARY_DB_NAME = "repo_summaries"
+REPO_SUMMARY_COLLECTION_NAME = "repo-summaries"
+
 # ChromaDB constants
 CHROMA_DB_MAX_BATCH_SIZE = 1000
 

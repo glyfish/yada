@@ -121,8 +121,31 @@ class LibraryHits(Hits[LibraryMeta]):
     pass
 
 
+class RepoMatch(BaseModel):
+    """One repository, ranked against a description of what it does.
+
+    `repo` is spelled exactly as `search_code`'s `repo` filter wants it, qualified with
+    the account that holds this copy: the point of a match is that the next call can
+    copy it, and a bare name for a fork invites the upstream owner to be supplied from
+    memory.
+    """
+
+    repo: str = Field(description="account/name, ready to pass to search_code's repo filter")
+    distance: float = Field(
+        description="Embedding distance, lower is closer. Judge the GAP to the next "
+                    "match, not the absolute value: a clear winner sits well below the "
+                    "field, while a flat band means these are candidates to look at")
+    files: int = Field(description="Files the summary was built from")
+    summary: str = Field(description="The opening of the repository's summary -- its "
+                                     "README where it has one, its languages and "
+                                     "top-level layout where it does not")
+
+
 class CodeVocabulary(StoreVocabulary):
-    pass
+    repos: list[RepoMatch] = Field(
+        default_factory=list,
+        description="Repositories matching `about`, closest first. Empty unless `about` "
+                    "was given")
 
 
 class LibraryVocabulary(StoreVocabulary):

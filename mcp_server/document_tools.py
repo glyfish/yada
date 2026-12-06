@@ -47,6 +47,7 @@ from mcp_server.document_models import (
     LibraryHits,
     LibraryMeta,
     LibraryVocabulary,
+    RepoMatch,
 )
 
 logger = get_logger("YADA")
@@ -150,6 +151,77 @@ def _facets_of(chunks, fields: tuple[str, ...]) -> dict[str, dict[str, int]]:
 
 def _store_is_built(store: str) -> bool:
     return Vocabulary.scan_info(store) is not None
+
+
+# ------------------------------------------------------- repository descriptions
+
+#: The summary store's vectorstore, built on first use. One per process, like the
+#: agents, and for the same reason: constructing it opens a Chroma client and an
+#: embeddings client.
+_summaries: Any = None
+
+
+def _summary_store():
+    global _summaries
+    if _summaries is None:
+        from apps.agentic.core.document_loaders.repo_summary_document_loader import (
+            RepoSummaryChromaDocumentLoader)
+        _summaries = RepoSummaryChromaDocumentLoader().vectorstore
+        logger.info("Document tools: opened the repo_summaries store")
+    return _summaries
+
+
+#: How much of a summary to return per match. The opening is the README's first
+#: sentences where there is one, and the language and layout lines where there is not
+#: -- both are the part that says what the repository is. Ten full summaries would be
+#: 20,000 characters of file listing in the reply.
+_SUMMARY_CHARS = 320
+
+
+#: How many repositories a match returns. Was 8, which is the right size for "where is
+#: X" and the wrong one for "which repositories are Y" -- the second is plural by
+#: construction and the question people actually ask of this tool. Measured 2026-12-06
+#: on "practice code for programming job interviews": five correct repositories ranked
+#: 1-5, and `entropy` -- a sixth the author confirmed -- ranked 9th and was cut. Twelve
+#: at 320 characters each is under 4 KB, which is affordable for a tool called once to
+#: pick a repository and then not again.
+_MATCH_LIMIT = 12
+
+
+def _repo_matches(about: str, limit: int = _MATCH_LIMIT) -> tuple[list[RepoMatch], str | None]:
+    """
+    Rank whole repositories against a description of what their code does.
+
+    No grader and no MMR, unlike `_search`. Over 103 documents the retriever is not
+    the bottleneck it is over 415,006 chunks, so plain similarity is both sufficient
+    and honest: the caller gets the ranking the embedding produced, with the distances
+    attached, rather than a subset an LLM kept. It also keeps `describe_code` cheap --
+    one embedding call, no completion -- which is the character the tool already has.
+    """
+    try:
+        found = _summary_store().similarity_search_with_score(about, k=limit)
+    except Exception as exc:
+        logger.warning(f"describe_code: repository search failed for {about!r}: {exc}")
+        return [], (f"Could not search repository summaries ({exc}). The rest of this "
+                    f"answer is unaffected.")
+
+    if not found:
+        return [], ("No repository summaries are stored, so `about` matched nothing. "
+                    "Rebuild them with RepoSummaryChromaDocumentLoader, or search "
+                    "every repository with search_code and no repo filter.")
+
+    matches = []
+    for doc, distance in found:
+        meta = doc.metadata or {}
+        # Drop the leading "account/repo" line: it is already the `repo` field, and at
+        # 320 characters every one spent repeating it is one not spent on the README.
+        body = doc.page_content.split("\n\n", 1)[-1].strip()
+        matches.append(RepoMatch(
+            repo=f"{meta.get('account', '')}/{meta.get('repo', '')}".strip("/"),
+            distance=round(float(distance), 3),
+            files=int(meta.get("files", 0)),
+            summary=body[:_SUMMARY_CHARS]))
+    return matches, None
 
 
 #: Stores whose chunk count has been checked against the vocabulary in this process.
@@ -318,6 +390,20 @@ def _search(store: str, query: str, proposed: dict[str, str | None], limit: int,
         detail = ("The filters matched no chunks to rank."
                   if outcome.retrieved == 0 else
                   f"Retrieved {outcome.retrieved} candidates; none scored as relevant.")
+        # The moment the caller most needs a next step, and the moment it has none.
+        # Unfiltered, this said only "nothing matched" -- `available` is built from
+        # filter values that failed to resolve, and a search that proposed no filter
+        # has none, so the one field meant to turn a dead end into a next step came
+        # back empty exactly when it mattered. Observed 2026-12-06: five no_match
+        # replies in a row led the model to guess repository names from how they
+        # sounded, miss the one holding the code, and report it absent.
+        if store == GITHUB_DB_NAME and not resolved.applied.get("repo"):
+            detail += (
+                " This searched every repository at once, which ranks a fixed number "
+                "of candidates out of the whole store and so under-reports small "
+                "repositories -- it is NOT evidence that the code does not exist. "
+                "Find the repository first with describe_code(about='<what the code "
+                "does>'), then search again with that repo.")
         return hits_model(**{**base, "status": "no_match", "query": query,
                              "best_score": outcome.best_score, "retrieved": outcome.retrieved,
                              "available": _available(store, resolved.resolutions),
@@ -473,10 +559,27 @@ def register(server) -> None:
             lambda: _search(GITHUB_DB_NAME, query, {"repo": repo, "ext": ext},
                             limit, CodeHits, GithubMeta))
 
-    def describe_code(repo: str | None = None, ext: str | None = None) -> CodeVocabulary:
-        return _tool_call(
-            "describe_code", {"repo": repo, "ext": ext},
-            lambda: _describe(GITHUB_DB_NAME, {"repo": repo, "ext": ext}, CodeVocabulary))
+    def describe_code(repo: str | None = None, ext: str | None = None,
+                      about: str | None = None) -> CodeVocabulary:
+        def run() -> CodeVocabulary:
+            result = _describe(GITHUB_DB_NAME, {"repo": repo, "ext": ext},
+                               CodeVocabulary)
+            if not about:
+                return result
+            matches, problem = _repo_matches(about)
+            # The facets are dropped when `about` is asked: the question is "which
+            # repository", and answering it alongside 101 repo counts and 190
+            # extensions buries the eight ranked names in the noise they exist to
+            # replace. The counts stay -- they are two integers and they say how much
+            # was searched.
+            return result.model_copy(update={
+                "repos": matches,
+                "facets": {} if matches else result.facets,
+                "detail": " ".join(x for x in (result.detail, problem) if x) or None,
+            })
+
+        return _tool_call("describe_code", {"repo": repo, "ext": ext, "about": about},
+                          run)
 
     def search_research_library(query: str, authors: str | None = None,
                                 title: str | None = None, shelf: str | None = None,
@@ -506,10 +609,16 @@ def register(server) -> None:
             "- query: what to look for, in natural language.\n"
             "- repo: a repository, written 'account/name' as describe_code reports it, "
             "or just the name when it is unambiguous. A GitHub account name on its own "
-            "searches everything under it, and a partial name works. Omit to search "
-            "every repository. Call describe_code to see what exists -- many "
-            "repositories are forks, so the account holding a copy is often not the "
-            "account that published it.\n"
+            "searches everything under it, and a partial name works. Many repositories "
+            "are forks, so the account holding a copy is often not the account that "
+            "published it.\n"
+            "  **Find the repository first when you do not know it**: "
+            "describe_code(about='what the code does') ranks repositories by what they "
+            "are for, and you pass its answer back here. An unfiltered search ranks a "
+            "fixed number of candidates out of every chunk in the store, which a small "
+            "repository loses however well it matches -- so a bare search_code is "
+            "evidence about the biggest repositories only, and never evidence that "
+            "something is absent.\n"
             "- ext: a file extension such as '.py', or a language name such as 'Python', "
             "which maps to the extensions that language uses. Pass '(no extension)' for "
             "files that have none, such as LICENSE and Makefile. Omit to search all types.\n"
@@ -520,15 +629,25 @@ def register(server) -> None:
     server.add_tool(
         describe_code, name="describe_code",
         description=(
-            "What the code repositories contain: accounts, repositories, file types and "
-            "counts, under any filters given. No file contents.\n"
-            f"Facets include 'account/repo', which pairs every repository with the "
-            f"account that holds it -- the only accounts are {_account_values()}. Many "
-            "repositories are forks, so the account here is who holds this copy, not "
-            "whoever originally published the project; use this facet rather than "
-            "assuming, since the two differ often.\n"
-            "describe_code(repo='zgomot') answers 'what is this repository written in'. "
-            "Call it before search_code when a name or language is uncertain."),
+            "What the code repositories contain, and WHICH REPOSITORY holds a thing "
+            "you can only describe. No file contents.\n"
+            "- about: **a repository search.** Describe what the code DOES, in a "
+            "phrase -- 'manages AWS EC2 instances', 'composes MIDI music', 'parses "
+            "MIME email'. Returns repositories ranked closest first, each with the "
+            "opening of its README, NOT code. **Use it whenever you do not already "
+            "know which repository holds something**, then pass the `repo` it names "
+            "to search_code. Searching every repository at once is weakest for small "
+            "ones, so going through this first finds code a direct search_code call "
+            "reports as absent.\n"
+            "- repo, ext: filters. With neither, this reports the whole store.\n"
+            "Read the `distance` gap, not the number: a match well below the rest is "
+            "the answer, while a flat band means several candidates worth a look. "
+            "`repo` comes back as 'account/name', ready to copy into search_code -- "
+            "many repositories are forks, so the account holding a copy is often not "
+            f"the one that published it, and the only accounts are {_account_values()}.\n"
+            "Facets pair every repository with its account, and are omitted when "
+            "`about` is given. describe_code(repo='zgomot') answers 'what is this "
+            "repository written in'."),
     )
 
     server.add_tool(
