@@ -76,7 +76,13 @@ class FredSeries(BaseModel):
     frequency_class: str | None = Field(
         description="Normalised, and what the `frequency` argument matches: annual, "
                     "monthly, quarterly, daily, weekly, semiannual, biweekly, other")
-    units: str | None
+    units: str | None = Field(
+        description="FRED's own wording. Quote it VERBATIM -- it is the series' "
+                    "meaning, not a label. Measured: 'Percent Change from Preceding "
+                    "Period' reworded to '% change (growth rate)' drops the base "
+                    "period, which is the difference between a quarter-on-quarter and "
+                    "a year-on-year figure; 'Billions of Chained 2017 Dollars' without "
+                    "the base year is not comparable to anything")
     observation_start: date | None
     observation_end: date | None = Field(
         description="May be in the FUTURE for projection series such as CBO estimates")

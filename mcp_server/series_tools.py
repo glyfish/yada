@@ -333,7 +333,17 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
             "from the series' count and units. Use this rather than `plot` for anything "
             "in FRED or any traded ticker: `plot` charts whatever it is handed, so if "
             "the data has to come from somewhere it comes from the model, and the chart "
-            "will look right and be wrong."),
+            "will look right and be wrong.\n"
+            "**The image is for the user, not for you to read values from.** Describe "
+            "the shape — rising, a dip, a level change, and when — but do not state a "
+            "value, a starting or ending figure, a total or a percentage change read "
+            "off the chart or its axes. Measured: reading GDP's first point off a "
+            "log axis gave '~$250B' against a stored 243.164, a 2.8% error quoted with "
+            "no hedge. That is the same error band as the fabricated-chart incident "
+            "this tool was built to end, and no tool returns the observations, so "
+            "nothing downstream can catch it. If a number is wanted, say the "
+            "observations are not available in the conversation and offer to narrow "
+            "the date window so the chart itself shows it."),
     )
 
     logger.info("Series tools registered: fetch_fred_series, fetch_etf_series, plot_series")

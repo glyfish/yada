@@ -430,7 +430,15 @@ async def plot(request: str) -> list[TextContent | ImageContent]:
         "built from values supplied in the request, so the returned numbers are "
         "always the stored ones. Plot type and axis scale are chosen automatically "
         "from the series count and their units. Use this whenever the user asks to "
-        "see, plot, chart or visualise a report they have already created."
+        "see, plot, chart or visualise a report they have already created.\n"
+        "**The image is for the user, not for you to read values from.** Describe the "
+        "shape — rising, a dip, a level change, and when — but never state a value, a "
+        "starting or ending figure, a total or a percentage change read off the chart "
+        "or its axes. No tool here returns observations, so a misread axis reaches the "
+        "user as fact with nothing able to contradict it.\n"
+        "A `NOT REFRESHED:` line in the reply means those series are drawn from stored "
+        "snapshots of unknown age because the data server could not be reached. Say so "
+        "when reporting the chart; do not present it as current."
     ),
 )
 async def plot_report(report_id_or_title: str) -> list[TextContent | ImageContent]:

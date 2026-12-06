@@ -518,7 +518,10 @@ def register(server) -> None:
             "Ranked by FRED's own popularity score, highest first, which surfaces the "
             "headline series ahead of the thousands of metro-level variants. Give query, "
             "category, or both — neither is an error. Discontinued series are included; "
-            "`currently_relevant` says which, and popularity already ranks them low."),
+            "`currently_relevant` says which, and popularity already ranks them low.\n"
+            "Returns descriptions only — never observations. Report `units` and `title` "
+            "verbatim rather than paraphrasing them: they carry the base period, base "
+            "year and adjustment that decide what the numbers mean."),
     )
 
     server.add_tool(

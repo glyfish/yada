@@ -83,7 +83,10 @@ class ETFFund(BaseModel):
     exchange: str | None = Field(description="Short venue code, e.g. PCX, NMS, LSE")
     region: str | None = Field(
         description="Venue region, joined from etf_exchange. 'US' is the first sort key")
-    currency: str | None
+    currency: str | None = Field(
+        description="The listing currency as the source spells it. Quote it verbatim; "
+                    "it is what the prices are denominated in, so a cross-listed fund "
+                    "shown without it invites comparing USD and EUR figures directly")
     delisted: bool | None = Field(
         description="Null means the source does not say, which counts as live")
     best_score: float = Field(
