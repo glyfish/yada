@@ -358,6 +358,15 @@ def _initialize() -> None:
     _initialized = True
 
 
+#: Appended to every chart reply. The tool DESCRIPTION carries the same rule, but a
+#: description is read before the call and this is read while the answer is written,
+#: which is where the failure happens: a model naming UNRATE's 10.8 / 10.0 / 14.8 peaks
+#: is not reading the axes, it is recalling the series and using the chart as the
+#: pretext. Unconditional, unlike the NOT REFRESHED line, because the risk is present
+#: on every chart and is worst exactly where the recall happens to be right.
+NOTE = ("No observation values are in this reply. Describe the chart's shape and name "
+        "no figures — not from the axes, not from memory.")
+
 _plot_agent = None
 
 
@@ -431,11 +440,12 @@ async def plot(request: str) -> list[TextContent | ImageContent]:
         "always the stored ones. Plot type and axis scale are chosen automatically "
         "from the series count and their units. Use this whenever the user asks to "
         "see, plot, chart or visualise a report they have already created.\n"
-        "**The image is for the user, not for you to read values from.** Describe the "
-        "shape — rising, a dip, a level change, and when — but never state a value, a "
-        "starting or ending figure, a total or a percentage change read off the chart "
-        "or its axes. No tool here returns observations, so a misread axis reaches the "
-        "user as fact with nothing able to contradict it.\n"
+        "**State no observation value, from any source.** Describe the shape — rising, "
+        "a dip, a spike, a level change, and when — and name no figure: not a peak, a "
+        "trough, a latest value, a total, nor a percentage change. This covers values "
+        "RECALLED FROM TRAINING as much as values read off the axes. No tool here "
+        "returns observations, so a recalled or misread number reaches the user as "
+        "fact with nothing able to contradict it.\n"
         "A `NOT REFRESHED:` line in the reply means those series are drawn from stored "
         "snapshots of unknown age because the data server could not be reached. Say so "
         "when reporting the chart; do not present it as current."
@@ -478,6 +488,7 @@ async def plot_report(report_id_or_title: str) -> list[TextContent | ImageConten
     key = _series_key_text(result.get("key") or [])
     if key:
         summary = f"{summary}\n\n{key}"
+    summary = f"{summary}\n\nNo observation values are in this reply. Describe the chart's shape and name no figures — not from the axes, not from memory."
 
     # Say it in the reply, not only in the server log. A chart drawn from a snapshot of
     # unknown age is indistinguishable from a current one, and the model cannot see the

@@ -55,6 +55,15 @@ from lib.logger import get_logger
 
 logger = get_logger("YADA")
 
+#: Appended to every chart reply. The tool description carries the same rule, but a
+#: description is read before the call and this is read while the answer is written,
+#: which is where the failure happens: a model naming UNRATE's 10.8 / 10.0 / 14.8 peaks
+#: is not reading the axes -- the gridlines are 2 apart -- it is recalling the series
+#: and using the chart as the pretext. Unconditional, unlike the NOT REFRESHED line,
+#: because the risk is on every chart and is worst where the recall happens to be right.
+_NO_VALUES_NOTE = ("No observation values are in this reply. Describe the chart's shape "
+                   "and name no figures — not from the axes, not from memory.")
+
 #: Guards the one-time registry connect. Several tool calls can arrive concurrently and
 #: `initialize` is not idempotent-safe against itself.
 _registry_lock = asyncio.Lock()
@@ -262,6 +271,7 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
                    f"series from cache")
         if key:
             summary = f"{summary}\n\n{key}"
+        summary = f"{summary}\n\n{_NO_VALUES_NOTE}"
 
         path = _plot_file(result["html"])
         if path is None:
@@ -334,16 +344,18 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
             "in FRED or any traded ticker: `plot` charts whatever it is handed, so if "
             "the data has to come from somewhere it comes from the model, and the chart "
             "will look right and be wrong.\n"
-            "**The image is for the user, not for you to read values from.** Describe "
-            "the shape — rising, a dip, a level change, and when — but do not state a "
-            "value, a starting or ending figure, a total or a percentage change read "
-            "off the chart or its axes. Measured: reading GDP's first point off a "
-            "log axis gave '~$250B' against a stored 243.164, a 2.8% error quoted with "
-            "no hedge. That is the same error band as the fabricated-chart incident "
-            "this tool was built to end, and no tool returns the observations, so "
-            "nothing downstream can catch it. If a number is wanted, say the "
-            "observations are not available in the conversation and offer to narrow "
-            "the date window so the chart itself shows it."),
+            "**State no observation value, from any source.** Describe the shape — "
+            "rising, a dip, a spike, a level change, and when — and name no figure: "
+            "not a peak, a trough, a latest value, a total, nor a percentage change. "
+            "This covers values RECALLED FROM TRAINING as much as values read off the "
+            "axes, and recall is the one that looks right: asked for UNRATE, a model "
+            "gave 10.8 / 10.0 / 14.8 for the 1980s, 2008 and 2020 peaks — all exact, "
+            "none from any tool, off a chart whose gridlines are 2 apart. Famous "
+            "series come back right and obscure ones come back wrong, in the same "
+            "confident voice, and nothing in the reply tells them apart. No tool here "
+            "returns observations, so there is nothing downstream to catch it. If a "
+            "number is wanted, say the observations are not available in the "
+            "conversation and offer to narrow the date window so the chart shows it."),
     )
 
     logger.info("Series tools registered: fetch_fred_series, fetch_etf_series, plot_series")
