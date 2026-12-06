@@ -17,7 +17,6 @@ langgraph-checkpoint-sqlite
 langchain-openai
 langchain-anthropic
 langchain_community
-langchain-tavily
 langsmith
 langchain_chroma
 chromadb

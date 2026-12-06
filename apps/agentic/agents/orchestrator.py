@@ -14,7 +14,6 @@ from apps.agentic.core.agents.messages import WorkerState
 from apps.agentic.core.llm_factory import router_llm_model
 from apps.agentic.core.agents.human_input_node import HumanInputNode
 from apps.agentic.core.checkpointer import checkpointer
-from apps.agentic.agents.search_agent import SearchAgent
 from apps.agentic.agents.plots.plot_agent import PlotAgent
 from apps.agentic.agents.data.data_info_agent import DataInfoAgent
 from apps.agentic.agents.document.document_agent import DocumentAgent
@@ -24,7 +23,6 @@ from lib.logger import get_logger
 
 logger = get_logger("YADA")
 
-_search_agent = SearchAgent()
 _plot_agent = PlotAgent()
 _data_info_agent = DataInfoAgent()
 _document_agent = DocumentAgent()
@@ -123,42 +121,6 @@ class SubagentRequest(BaseModel):
     request: str = Field(..., description="Request to send to the subagent")
 
 
-# delegate_to_search_agent
-@tool_spec(
-    args_schema=SubagentRequest,
-    metadata=ToolSpec(
-        primary_function=
-            """
-            Delegate a request to the Search Agent that performs web searches.
-            Use for factual questions, current events, data lookup, or research
-            if no other tool can fulfill the request. The Search Agent can also
-            be used to search for data to visualize with the plotting agents.
-            """,
-        positive_examples=[
-            PositiveExample(input="What is the history of Tullahoma TN"),
-            PositiveExample(input="Compare the populations of the 10 largest cities in the world."),
-            PositiveExample(input="Plot a time series of the population of Tennessee"),
-        ],
-        suggests_followup=[
-            "delegate_to_plot_agent if the result contains data to visualize",
-        ],
-        negative_examples=[
-            NegativeExample(
-                input="What VanEck ETFs focus on dividend growth?",
-                reason="ETF and mutual fund queries go to delegate_to_document_agent, not web search.",
-            ),
-            NegativeExample(
-                input="What bond ETFs are available from iShares?",
-                reason="ETF queries go to delegate_to_document_agent which has a local ETF store.",
-            ),
-        ],
-    ),
-)
-async def delegate_to_search_agent(request: str) -> str:
-    state = {"messages": [HumanMessage(content=request)]}
-    config = RunnableConfig(configurable={"thread_id": shortuuid.uuid()})
-    result = await _search_agent.agent.ainvoke(state, config)
-    return result["messages"][-1].content
 
 
 # delegate_to_plot_agent
@@ -340,7 +302,6 @@ class OrchestratorAgent(ReactAgent):
     def __init__(self, mcp_tools: list = []):
         tools = [
             request_human_form,
-            delegate_to_search_agent,
             delegate_to_plot_agent,
             delegate_to_time_series_agent,
             delegate_to_data_info_agent,
@@ -550,7 +511,6 @@ Search my research library for the definition of the Carnot Cycle.
 Compare the populations of the 10 largest European cities in a bar chart.
 </input>
 <output>
-1. Retrieve requested data using delegate_to_search_agent if no other data source is available.
 2. Pass the data to delegate_to_plot_agent.
 </output>
 </example>

@@ -50,7 +50,6 @@ receives each request and delegates to specialized sub-agents:
 | `delegate_to_time_series_agent` | Fetch time series from external sources via the MCP server and cache them |
 | `delegate_to_data_info_agent` | Inspect already-cached series and report metadata |
 | `delegate_to_plot_agent` | Build charts, time-series plots, and report plots |
-| `delegate_to_search_agent` | Web search (Tavily) for anything not covered by the local stores |
 
 Supporting pieces:
 
@@ -145,7 +144,6 @@ meida's `.env` as `ETF_DATA_API_KEY`.
 | `FILTER_LLM_MODEL` / `SCORING_LLM_MODEL` | no | Models for query-filter extraction and RAG scoring |
 | `FRED_API_KEY` | yes | Federal Reserve Economic Data |
 | `BLS_API_KEY` | no | Bureau of Labor Statistics |
-| `TAVILY_API_KEY` | yes | Web search |
 | `GITHUB_API_KEY` | no | Loading GitHub repos into the code RAG store |
 | `YADA_ENV` | no | Environment, `dev` (default) or `prod`; selects the database (`yada_dev` / `yada`) for the app, `TradingDb`, and Alembic |
 | `YADA_DB_URL` | no | Override of the database URL for non-default hosts/credentials; must agree with `YADA_ENV` |

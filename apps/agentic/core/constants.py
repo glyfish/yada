@@ -146,7 +146,6 @@ LANGUAGE_EXTENSIONS: dict[str, tuple[str, ...]] = {
 # SSE streaming status labels for agent tool/node events
 TOOL_START_LABELS: dict[str, str] = {
     # Orchestrator delegation tools
-    "delegate_to_search_agent":                  "Searching the web...",
     "delegate_to_plot_agent":                    "Building plot...",
     "delegate_to_bar_chart_agent":               "Building bar chart...",
     "delegate_to_time_series_plot_agent":        "Building time series plot...",
@@ -170,7 +169,6 @@ TOOL_START_LABELS: dict[str, str] = {
 }
 
 TOOL_END_LABELS: dict[str, str] = {
-    "delegate_to_search_agent":                  "Web search complete",
     "delegate_to_plot_agent":                    "Plot ready",
     "delegate_to_bar_chart_agent":               "Bar chart ready",
     "delegate_to_time_series_plot_agent":        "Time series plot ready",

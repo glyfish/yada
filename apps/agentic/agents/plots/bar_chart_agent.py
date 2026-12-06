@@ -53,7 +53,6 @@ class MultiBarChartInput(BaseModel):
 class BarChartAgent(ReactAgent):
     """
     BarChart Agent that uses a language model to generate bar chart data.
-    It can call tools like TavilySearchResults to fetch search results.
     """
 
     @classmethod

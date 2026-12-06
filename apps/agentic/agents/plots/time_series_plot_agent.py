@@ -106,7 +106,6 @@ class TimeSeriesComparisonInput(BaseModel):
 class TimeSeriesPlotAgent(ReactAgent):
     """
     Time Series Plot Agent that uses a language model to generate time series plot data.
-    It can call tools like TavilySearchResults to fetch search results.
     """
 
     @classmethod

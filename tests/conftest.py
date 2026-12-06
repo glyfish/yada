@@ -22,4 +22,3 @@ os.environ.setdefault("AGENT_LLM_MODEL", "claude-sonnet-5")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-used")
 os.environ.setdefault("OPENAI_API_KEY", "test-key-not-used")
 # Some agents build API clients at construction that validate a key's presence.
-os.environ.setdefault("TAVILY_API_KEY", "test-key-not-used")
