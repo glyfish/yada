@@ -11,8 +11,8 @@ RAG_SCORE_THRESHOLD = float(_raw_threshold) if _raw_threshold is not None else N
 # GitHubChromaDocumentLoader() -- so the store resolved against whatever cwd the
 # process happened to have. Run from anywhere but the repo root, Chroma does not
 # error: it CREATES an empty store there and every query returns zero hits. A
-# notebook under notebooks/documents/ did exactly that, and notebooks/data/.db/fred
-# is older debris from the same mistake. Silent emptiness is the worst failure mode
+# notebook under notebooks/documents/ did exactly that, leaving debris under
+# notebooks/data/.db/. Silent emptiness is the worst failure mode
 # this codebase has (cf. GITHUB_LOCAL_PATH, which self-matched yada's .gitignore and
 # indexed 0 of 415,006 chunks), so resolve it once, here.
 # Override with YADA_DB_PATH when a different store is genuinely wanted.
@@ -35,12 +35,6 @@ RESEARCH_LIBRARY_DB_NAME = "research_library"
 RESEARCH_LIBRARY_COLLECTION_NAME = "research-library"
 RESEARCH_LIBRARY_LOCAL_PATH = str(_ROOT / "research_library")
 RESEARCH_DOCUMENTS_METADATA_FILE = os.path.join(RESEARCH_LIBRARY_LOCAL_PATH, "research_documents.yml")
-
-# FRED API metadata
-
-# ETF document store constants
-ETF_DB_NAME = "etf"
-ETF_COLLECTION_NAME = "etf-info"
 
 # MCP server
 MCP_URL = "http://localhost:8080/sse"
