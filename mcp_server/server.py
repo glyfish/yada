@@ -77,7 +77,7 @@ from importlib.metadata import version as _pkg_version  # noqa: E402
 
 from mcp.server.apps import Apps  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402
-from mcp.types import ImageContent, TextContent  # noqa: E402
+from mcp.types import Annotations, ImageContent, TextContent  # noqa: E402
 
 import shortuuid  # noqa: E402
 from langchain_core.messages import HumanMessage  # noqa: E402
@@ -529,7 +529,10 @@ async def plot_report(report_id_or_title: str) -> list[TextContent | ImageConten
         logger.error(f"plot_report: rendered {result['report_id']} but found no PNG")
         return [TextContent(type="text", text=f"{summary}\n\n(plot file missing)")]
 
-    return [TextContent(type="text", text=summary), _as_image(plot_file)]
+    return [TextContent(type="text", text=summary),
+            TextContent(type="text", text=NOTE,
+                        annotations=Annotations(audience=["assistant"])),
+            _as_image(plot_file)]
 
 
 server = MCPServer("yada", version=VERSION, extensions=[apps])

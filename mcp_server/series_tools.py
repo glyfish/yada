@@ -41,7 +41,7 @@ import asyncio
 from time import perf_counter
 from typing import Any
 
-from mcp.types import ImageContent, TextContent
+from mcp.types import Annotations, ImageContent, TextContent
 
 from apps.agentic.agents.data.series_fetch import (
     SERIES_SOURCE_SPECS, fetch_series_into_cache,
@@ -275,7 +275,6 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
                    f"series from cache")
         if key:
             summary = f"{summary}\n\n{key}"
-        summary = f"{summary}\n\n{_NO_VALUES_NOTE}"
 
         path = _plot_file(result["html"])
         if path is None:
@@ -283,7 +282,10 @@ def register(server, plot_uri: str, plot_meta: dict) -> None:
             _log("plot_series", {"cache_ids": ids}, started, "no png")
             return [TextContent(type="text", text=f"{summary}\n\n(plot file missing)")]
         _log("plot_series", {"cache_ids": ids}, started, result["plot_type"])
-        return [TextContent(type="text", text=summary), _as_image(path)]
+        return [TextContent(type="text", text=summary),
+                TextContent(type="text", text=_NO_VALUES_NOTE,
+                            annotations=Annotations(audience=["assistant"])),
+                _as_image(path)]
 
     server.add_tool(
         fetch_fred_series, name="fetch_fred_series",

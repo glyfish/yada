@@ -234,6 +234,12 @@ function render(result){
   var content = (result && result.content) || [];
   var texts = [], images = [];
   content.forEach(function(b){
+    // MCP annotations.audience. A block addressed only to the assistant is guidance
+    // for the model -- "cite the table, state no other figure" -- and showing it to
+    // the reader is 50 words of instruction meant for someone else. Absent audience
+    // means everyone, so blocks without annotations render as they always did.
+    var aud = b.annotations && b.annotations.audience;
+    if (aud && aud.indexOf('user') === -1) return;
     if (b.type === 'text' && b.text) texts.push(b.text);
     // Wire format is camelCase even though mcp 2.x names the field mime_type.
     else if (b.type === 'image' && b.data) images.push(b);
