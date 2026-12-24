@@ -28,14 +28,14 @@ This means:
   ```text
   gly.fish/
   ├── navi/      # the library (provides the `lib` package) — required
-  ├── meida/     # the MCP data server (FRED/Tiingo over SSE) — required to run
+  ├── meida/     # the MCP data server (FRED and ETF tools over SSE) — required to run
   └── yada/      # this repo
   ```
 
 - Installing YADA's requirements (`pip install -r requirements.txt`) installs `navi` in editable
   mode, so local changes to `navi` are picked up immediately.
-- The data API clients (FRED, Tiingo, BLS) and the SSE **MCP client** live in `navi`; YADA calls
-  them through the agents and the MCP tool registry.
+- The SSE **MCP client** lives in `navi`; the data API clients (FRED, ETF, BLS and the rest) live
+  in `meida`. YADA calls them through the agents and the MCP tool registry.
 
 See [navi's README](https://github.com/glyfish/navi) for the library's own setup and feature list.
 
@@ -46,30 +46,28 @@ receives each request and delegates to specialized sub-agents:
 
 | Delegate | Responsibility |
 | --- | --- |
-| `delegate_to_document_agent` | RAG search over local ChromaDB stores — FRED metadata, ETF/mutual-fund info, GitHub code repos, PDF & research libraries |
+| `delegate_to_document_agent` | RAG search over local ChromaDB stores — FRED metadata, ETF/mutual-fund info, GitHub code repos, research library |
 | `delegate_to_time_series_agent` | Fetch time series from external sources via the MCP server and cache them |
 | `delegate_to_data_info_agent` | Inspect already-cached series and report metadata |
 | `delegate_to_plot_agent` | Build charts, time-series plots, and report plots |
-| `delegate_to_search_agent` | Web search (Tavily) for anything not covered by the local stores |
 
 Supporting pieces:
 
 - **LLMs** via LangChain — OpenAI or Anthropic, selectable through env vars.
-- **Vector stores** — ChromaDB collections persisted under `.db/` (FRED, ETF, GitHub, research, PDF).
+- **Vector stores** — ChromaDB collections persisted under `.db/` (FRED, ETF, GitHub, research).
 - **Relational cache** — PostgreSQL (SQLAlchemy + Alembic) holding the time-series cache and saved reports (`public`), the strategy-config registry and promotion log (`trading`), and the run output of each trading mode (`backtest`, `paper`, `live` schemas). One database per environment (`yada` for prod, `yada_dev` for dev), selected by `YADA_ENV`; the API verifies on startup that the database is migrated to the code's head.
-- **MCP** — the agents fetch live data through the [`meida`](https://github.com/glyfish/meida) MCP server (FastMCP, FRED/Tiingo tools over SSE).
+- **MCP** — the agents fetch live data through the [`meida`](https://github.com/glyfish/meida) MCP server (FastMCP, `fred_*` and `etf_*` tools over SSE).
 - **Web UI** — a static frontend in `html/`, served at `/`.
 - **Tracing** — optional LangSmith integration.
 
 ## Repository layout
 
 ```text
-api/                 FastAPI app (api.main:app) and routers
+api/                 FastAPI app (api.main:app)
 apps/agentic/        Agent orchestrator, sub-agents, document loaders, DB cache models
 apps/backtrader/     Backtesting: strategies, indicators, backtest DB, dashboards (moved from navi)
-clients/fred/        FRED category/series data exports
+clients/bin/         Collection scripts: FRED catalogue + subcategories, ETF catalogue
 alembic/             Database migrations
-document_library/    Source documents for the RAG stores
 research_library/
 notebooks/           Jupyter notebooks for data loading and exploration
 html/                Static web UI (served at /)
@@ -81,7 +79,7 @@ requirements.in      Top-level deps (includes `-e ../navi`); compiled to require
 - **Python 3.14** (this repo pins `3.14.7`)
 - **[`navi`](https://github.com/glyfish/navi)** cloned as a sibling directory (see above)
 - **PostgreSQL** — one database per environment (`yada` for prod, `yada_dev` for dev) holding the cache, reports, and trading tables
-- The **[`meida`](https://github.com/glyfish/meida)** MCP server running — exposes FRED/Tiingo tools at `MCP_URL` (default `http://localhost:8080/sse`); also a sibling repo built on `navi`
+- The **[`meida`](https://github.com/glyfish/meida)** MCP server running — exposes the FRED and ETF tools at `MCP_URL` (default `http://localhost:8080/sse`); also a sibling repo built on `navi`
 - API keys (see [Configuration](#configuration))
 
 ## Setup
@@ -107,7 +105,7 @@ YADA_ENV=prod alembic upgrade head
 ## Running
 
 ```bash
-# 1. Start the meida MCP server (sibling repo) so the FRED/Tiingo tools are
+# 1. Start the meida MCP server (sibling repo) so the FRED and ETF tools are
 #    reachable at MCP_URL. From the meida checkout:
 #        python mcp_server/server.py        # serves SSE on http://localhost:8080
 #    See https://github.com/glyfish/meida for its setup.
@@ -132,8 +130,10 @@ Then open <http://localhost:8000/> — the web UI is served from `html/` at the 
 
 ## Configuration
 
-Environment variables are loaded from `.env` at startup. The data-source keys (`FRED_API_KEY`,
-`BLS_API_KEY`, Tiingo) are shared with `navi` — see [navi's .env.example](https://github.com/glyfish/navi/blob/main/.env.example).
+Environment variables are loaded from `.env` at startup. `FRED_API_KEY` and `BLS_API_KEY` are used
+by this repo — the FRED discovery crawl reads the former directly. There is **no ETF provider key
+here**: yada reaches the ETF data provider only through meida's MCP server, so that key lives in
+meida's `.env` as `ETF_DATA_API_KEY`.
 
 | Variable | Required | Description |
 | --- | --- | --- |
@@ -144,7 +144,6 @@ Environment variables are loaded from `.env` at startup. The data-source keys (`
 | `FILTER_LLM_MODEL` / `SCORING_LLM_MODEL` | no | Models for query-filter extraction and RAG scoring |
 | `FRED_API_KEY` | yes | Federal Reserve Economic Data |
 | `BLS_API_KEY` | no | Bureau of Labor Statistics |
-| `TAVILY_API_KEY` | yes | Web search |
 | `GITHUB_API_KEY` | no | Loading GitHub repos into the code RAG store |
 | `YADA_ENV` | no | Environment, `dev` (default) or `prod`; selects the database (`yada_dev` / `yada`) for the app, `TradingDb`, and Alembic |
 | `YADA_DB_URL` | no | Override of the database URL for non-default hosts/credentials; must agree with `YADA_ENV` |
@@ -157,36 +156,31 @@ Environment variables are loaded from `.env` at startup. The data-source keys (`
 
 ## Notebooks
 
-`notebooks/` contains Jupyter notebooks for loading the document stores (e.g.
-`notebooks/documents/etf_document_loader.ipynb`) and exploring data. They import the same
-`apps.agentic` and `navi` code as the application, so the editable `navi` install must be in place.
+`notebooks/` contains Jupyter notebooks that drive the collection scripts (e.g.
+`notebooks/data/fred/fred_meta_data.ipynb`), exercise the MCP tools, and explore data. They
+import the same `apps.agentic` and `navi` code as the application, so the editable `navi`
+install must be in place.
 
 ## FRED metadata store
 
-The FRED document store is built from YAML exports under `clients/fred/`:
+The FRED catalogue lives in **Postgres**, collected directly from the FRED API by two
+companion scripts under `clients/bin/`. Both are idempotent: a second run makes no
+requests and changes no rows, so an interrupted collection is resumed by invoking the
+same subcommand again.
 
-- `categories/<name>.yaml` — leaf FRED categories, each with its full path (breadcrumb) from the
-  root category.
-- `series/<name>.yaml` — the series metadata (id, title, observation range, frequency, units,
-  notes) for every series in each leaf category.
+| Script | Builds | Driver notebook |
+| --- | --- | --- |
+| [`clients/bin/fred_metadata.py`](clients/bin/fred_metadata.py) | FRED's own category tree and every series in it (`walk`, then `fetch`) | `notebooks/data/fred/fred_meta_data.ipynb` |
+| [`clients/bin/fred_subcategories.py`](clients/bin/fred_subcategories.py) | The browsable subcategory levels FRED does not publish, derived and named by an LLM | `notebooks/data/fred/fred_subcategories.ipynb` |
 
-These files are **not** generated in `yada`, and they are **not committed** (the directory is
-gitignored) — they are produced offline in the [`meida`](https://github.com/glyfish/meida) repo
-and copied in. The exporter (`meida/notebooks/fred/utils.py`) crawls the FRED category tree through
-the meida MCP server — which wraps `navi`'s `FredClient` → the FRED API — in two stages:
+Three distinct layers come out of that, and conflating them misleads: FRED's **categories**
+(what the API returns), the **derived subcategories** (`fred_subcategory`, built here because
+FRED has no such level), and the **series** themselves. Each script's module docstring
+documents its subcommands and the invariants `status` checks.
 
-1. **`find_leaf_categories()`** — breadth-first walks the category tree via the
-   `fred_category_children` tool, recording every leaf category and its breadcrumb path, then writes
-   `categories/<name>.yaml`. One driver notebook per top-level category lives under
-   `meida/notebooks/fred/categories/` (`finance.ipynb`, `population.ipynb`, `international.ipynb`, …).
-2. **`export_finance_category_series()`** — reads a categories file and, for each leaf, calls the
-   `fred_category_series` tool to pull the series metadata, then writes `series/<name>.yaml` (driven
-   by `meida/notebooks/fred/series/series_info.ipynb`).
+The MCP tools read these tables — `search_fred` and the series picker query Postgres, not a
+vector store.
 
-Both stages rate-limit at ~2 s/call to stay polite to the FRED API. Once the exports are in place,
-load them into the FRED Chroma collection with [`clients/bin/fred.py`](clients/bin/fred.py):
-
-```bash
-python clients/bin/fred.py                                     # ingest every export
-python clients/bin/fred.py --filename fred_finance_32991.yaml  # ingest a single export
-```
+> **Superseded:** the catalogue used to be YAML exports under `clients/fred/` (produced
+> offline in [`meida`](https://github.com/glyfish/meida) and copied in) loaded into a Chroma
+> collection. Nothing reads either one now; the directory is gitignored and can be deleted.

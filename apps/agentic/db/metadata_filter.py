@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 # Catalog string fields stored per source in the metadata JSONB (must match
 # series_metadata._CATALOG). Filtered by list containment.
 _CATALOG_FIELDS = {
-    "tiingo": {"family", "category_group", "category", "exchange"},
+    "etf": {"family", "category_group", "category", "exchange"},
     "fred": {"category_name", "category_path", "seasonal_adjustment", "frequency"},
 }
 
@@ -34,11 +34,24 @@ def _flatten(where: dict | None) -> list[tuple[str, object]]:
     return out
 
 
+def source_present(metadata_col, source: str):
+    """
+    Condition that the metadata JSONB carries an entry for SOURCE at all.
+
+    Separate from ``metadata_where`` on purpose: that returns None for any filter it
+    cannot express, and callers that treated a None as "no constraint" silently dropped
+    the source too -- so ``source="fred"`` could return reports holding only ETF series.
+    A report with no entry for a source contains none of its series, whatever the
+    where-dict says, so this is the floor the where-clause narrows from.
+    """
+    return cast(metadata_col, JSONB).has_key((source or "").strip().lower())
+
+
 def metadata_where(metadata_col, source: str, where: dict | None):
     """
     Translate a document-search where-dict (from extract_etf_filters / extract_fred_filters)
     into a SQLAlchemy condition over a source-keyed metadata JSONB column, e.g.
-        metadata = {"tiingo": {"family": ["VanEck..."], "exchange": ["PCX"]}}
+        metadata = {"etf": {"family": ["VanEck..."], "exchange": ["PCX"]}}
 
     Catalog values are stored as JSONB lists, so an exact match tests array membership
     (?), and $in tests any-of (?|). The same condition works for a cached series and a

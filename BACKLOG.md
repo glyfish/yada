@@ -18,7 +18,7 @@
 ## Portfolios
 
 - **Portfolio tables.** Add them to the yada database in their own `portfolio` schema, following
-  the `backtest` schema pattern (alembic revision 0004): one database per environment
+  the `backtest` schema pattern: one database per environment
   (`YADA_DB_URL`), one migration chain, domains separated by Postgres schema.
 
 ## Trading

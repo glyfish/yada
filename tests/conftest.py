@@ -1,8 +1,8 @@
 """Shared pytest fixtures / environment for the yada test suite.
 
-Some modules (e.g. the orchestrator) instantiate the full agent tree at import
-time, which builds LLM clients and therefore needs a provider + API key in the
-environment. Unit tests must stay hermetic and never touch a real key or the
+Some modules instantiate an agent at import time, which builds an LLM client and
+therefore needs a provider + API key in the environment. The orchestrator was the
+worst of these and is gone; the plot agents still do it. Unit tests must stay hermetic and never touch a real key or the
 network, so we seed harmless placeholders here — client construction is offline,
 so a dummy key is enough to let the imports succeed.
 
@@ -22,4 +22,3 @@ os.environ.setdefault("AGENT_LLM_MODEL", "claude-sonnet-5")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-used")
 os.environ.setdefault("OPENAI_API_KEY", "test-key-not-used")
 # Some agents build API clients at construction that validate a key's presence.
-os.environ.setdefault("TAVILY_API_KEY", "test-key-not-used")

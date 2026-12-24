@@ -106,7 +106,6 @@ class TimeSeriesComparisonInput(BaseModel):
 class TimeSeriesPlotAgent(ReactAgent):
     """
     Time Series Plot Agent that uses a language model to generate time series plot data.
-    It can call tools like TavilySearchResults to fetch search results.
     """
 
     @classmethod
@@ -238,7 +237,6 @@ class TimeSeriesPlotAgent(ReactAgent):
         ])
 
 
-    @staticmethod
     @tool_spec(
         args_schema=SeriesFromCacheInput,
         metadata=ToolSpec(
@@ -254,6 +252,7 @@ class TimeSeriesPlotAgent(ReactAgent):
             ],
         ),
     )
+    @staticmethod
     def time_series_plot_from_cache(series_ref: str,
                                     date_from: str | None,
                                     date_to: str | None,
@@ -273,7 +272,6 @@ class TimeSeriesPlotAgent(ReactAgent):
         return f'<div class="time-series-plot"><img src="{file}"></div>'
 
 
-    @staticmethod
     @tool_spec(
         args_schema=MultiSeriesFromCacheInput,
         metadata=ToolSpec(
@@ -290,6 +288,7 @@ class TimeSeriesPlotAgent(ReactAgent):
             ],
         ),
     )
+    @staticmethod
     def time_series_stack_from_cache(series_refs: list[str],
                                      date_from: str | None,
                                      date_to: str | None,
@@ -301,7 +300,7 @@ class TimeSeriesPlotAgent(ReactAgent):
                                      **kwargs) -> str:
         all_times, all_values = zip(*[_load_series(r, date_from, date_to) for r in series_refs])
         file = generate_time_series_stack(
-            time=numpy.array(all_times[0]),
+            time=[numpy.array(t) for t in all_times],
             values=[numpy.array(v) for v in all_values],
             title=title,
             xlabel=x_axis_label,
@@ -312,7 +311,6 @@ class TimeSeriesPlotAgent(ReactAgent):
         return f'<div class="time-series-plot"><img src="{file}"></div>'
 
 
-    @staticmethod
     @tool_spec(
         args_schema=MultiSeriesFromCacheInput,
         metadata=ToolSpec(
@@ -329,6 +327,7 @@ class TimeSeriesPlotAgent(ReactAgent):
             ],
         ),
     )
+    @staticmethod
     def time_series_comparison_from_cache(series_refs: list[str],
                                           date_from: str | None,
                                           date_to: str | None,
@@ -340,7 +339,7 @@ class TimeSeriesPlotAgent(ReactAgent):
                                           **kwargs) -> str:
         all_times, all_values = zip(*[_load_series(r, date_from, date_to) for r in series_refs])
         file = generate_time_series_comparison(
-            time=numpy.array(all_times[0]),
+            time=[numpy.array(t) for t in all_times],
             values=[numpy.array(v) for v in all_values],
             title=title,
             xlabel=x_axis_label,
@@ -351,7 +350,6 @@ class TimeSeriesPlotAgent(ReactAgent):
         return f'<div class="time-series-plot"><img src="{file}"></div>'
 
 
-    @staticmethod
     @tool_spec(
         args_schema=TimeSeriesPlotInput,
         metadata=ToolSpec(
@@ -378,6 +376,7 @@ class TimeSeriesPlotAgent(ReactAgent):
             ],
         ),
     )
+    @staticmethod
     def time_series_plot_tool(time: list[datetime],
                               values: list[float],
                               title: str,
@@ -402,7 +401,6 @@ class TimeSeriesPlotAgent(ReactAgent):
         return f'<div class="time-series-plot"><img src="{time_series_file}"></div>'
 
 
-    @staticmethod
     @tool_spec(
         args_schema=TimeSeriesStackInput,
         metadata=ToolSpec(
@@ -437,6 +435,7 @@ class TimeSeriesPlotAgent(ReactAgent):
             ],
         ),
     )
+    @staticmethod
     def time_series_stack_tool(time: list[datetime],
                                values: list[list[float]],
                                title: str,
@@ -463,7 +462,6 @@ class TimeSeriesPlotAgent(ReactAgent):
         return f'<div class="time-series-plot"><img src="{time_series_file}"></div>'
 
 
-    @staticmethod
     @tool_spec(
         args_schema=TimeSeriesComparisonInput,
         metadata=ToolSpec(
@@ -493,6 +491,7 @@ class TimeSeriesPlotAgent(ReactAgent):
             ],
         ),
     )
+    @staticmethod
     def time_series_comparison_tool(time: list[datetime],
                                     values: list[list[float]],
                                     title: str,

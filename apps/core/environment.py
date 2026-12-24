@@ -11,8 +11,8 @@ other environment's database is rejected.
 
 Every reader of the database URL (the series/report caches, ``TradingDb``, alembic)
 resolves it here, and the API verifies the database on startup: its schema must be
-at the code's alembic head and the trading schemas must exist, or the process refuses
-to serve (see ``verify_database``).
+at the code's alembic head and any schemas in ``REQUIRED_SCHEMAS`` must exist, or the
+process refuses to serve (see ``verify_database``).
 """
 
 from __future__ import annotations
@@ -29,13 +29,19 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 
 ENVIRONMENTS = {
-    "dev": "postgresql://yada@localhost/yada_dev",
-    "prod": "postgresql://yada@localhost/yada",
+    # Name the driver explicitly: SQLAlchemy 2.1 changed the default postgresql
+    # dialect from psycopg2 to psycopg (v3), so a bare "postgresql://" now looks
+    # for a driver this project does not install.
+    "dev": "postgresql+psycopg2://yada@localhost/yada_dev",
+    "prod": "postgresql+psycopg2://yada@localhost/yada",
 }
 DEFAULT_ENVIRONMENT = "dev"
 
-# Schemas the trading layer relies on (created by the initial migration).
-REQUIRED_SCHEMAS = ("trading", "backtest", "paper", "live")
+# Non-default schemas that must exist. Empty since 0015 dropped the trading domain
+# (26 empty tables, 8 views and these four schemas) pending its redesign: the check
+# stays because a redesigned trading layer will have schemas of its own, and an empty
+# tuple is the honest statement that today nothing but `public` is required.
+REQUIRED_SCHEMAS: tuple[str, ...] = ()
 
 
 class EnvironmentConfigError(RuntimeError):
@@ -108,7 +114,7 @@ def alembic_head() -> str | None:
 def verify_database(environment: Environment | None = None) -> str:
     """
     Check that the environment's database is migrated to the code's alembic head and
-    has the trading schemas. Returns a one-line description; raises
+    has every schema in ``REQUIRED_SCHEMAS``. Returns a one-line description; raises
     ``DatabaseStateError`` otherwise.
     """
 
